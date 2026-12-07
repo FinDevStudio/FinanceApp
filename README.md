@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 ﻿# Fundscope â€” Mutual Fund Intelligence
 
 Fundscope reads official AMFI scheme and NAV data into Supabase. Portfolio comparison uses the latest AMFI scheme-wise disclosure already stored in Supabase; Compare does not call an external provider.
@@ -42,3 +43,6 @@ Public data tables use read-only RLS for website clients. Ingestion uses the Sup
 
 Mutual fund investments are subject to market risks. Fundscope provides research and informational tools, not investment advice.
 
+=======
+# FinanceApp
+>>>>>>> 19184529e8b64f68a0f98b4420f004d2b72bae82
