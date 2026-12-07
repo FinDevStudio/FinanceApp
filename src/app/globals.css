@@ -1,0 +1,6 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+* { box-sizing: border-box; }
+body { margin: 0; background: #f5f8fb; color: #172b4d; font-family: Arial, Helvetica, sans-serif; }
+button, input { font: inherit; }

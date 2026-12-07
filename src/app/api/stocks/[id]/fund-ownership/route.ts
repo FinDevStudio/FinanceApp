@@ -1,0 +1,6 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+
+export async function GET(_request:Request,context:{params:Promise<{id:string}>}){
+ const id=(await context.params).id;if(!/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(id))return NextResponse.json({error:"Invalid stock identifier."},{status:400});const db=await createClient();if(!db)return NextResponse.json({error:"Ownership data is not configured."},{status:503});const {data:stock,error:se}=await db.from("stocks").select("id,name,isin").eq("id",id).maybeSingle();if(se)return NextResponse.json({error:"Could not load stock."},{status:503});if(!stock)return NextResponse.json({error:"Stock not found."},{status:404});const {data,error}=await db.from("current_fund_holdings").select("portfolio_date,quantity,market_value,portfolio_weight,asset_class,scheme:mutual_fund_schemes(scheme_code,scheme_name,amc:amcs(name))").eq("stock_id",id).order("portfolio_date",{ascending:false}).limit(1000);if(error)return NextResponse.json({error:"Could not load ownership data."},{status:503});return NextResponse.json({stock,data:data??[],source:"AMFI scheme-wise portfolio disclosure",portfolioDate:data?.[0]?.portfolio_date??null});
+}
