@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/fetch-all";
 
 export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams.get("q")?.trim().slice(0, 100) ?? "";
@@ -10,9 +11,13 @@ export async function GET(request: NextRequest) {
   const supabase = await createClient();
   if (!supabase) return NextResponse.json({ error: "Fund service is not configured." }, { status: 503 });
   if (request.nextUrl.searchParams.get("facets") === "1") {
-    const { data, error } = await supabase.from("mutual_fund_schemes").select("category,plan_type").range(0, 9999);
-    if (error) return NextResponse.json({ error: "Fund filter options are unavailable." }, { status: 503 });
-    return NextResponse.json({ categories: [...new Set((data ?? []).map(row => row.category).filter(Boolean))].sort(), plans: [...new Set((data ?? []).map(row => row.plan_type).filter(Boolean))].sort() });
+    let data: { category: string | null; plan_type: string | null }[];
+    try {
+      data = await fetchAll((from, to) => supabase.from("mutual_fund_schemes").select("category,plan_type").order("scheme_code").range(from, to));
+    } catch {
+      return NextResponse.json({ error: "Fund filter options are unavailable." }, { status: 503 });
+    }
+    return NextResponse.json({ categories: [...new Set(data.map(row => row.category).filter(Boolean))].sort(), plans: [...new Set(data.map(row => row.plan_type).filter(Boolean))].sort() });
   }
 
   const columns = "scheme_code,scheme_name,nav,nav_date,category,scheme_type,plan_type,option_type,isin_growth,isin_dividend_payout,isin_dividend_reinvestment,amc_id,amc:amcs(name)";

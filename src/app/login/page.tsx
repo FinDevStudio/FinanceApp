@@ -1,12 +1,63 @@
 "use client";
-import { FormEvent, useState } from "react";
-import Link from "next/link";
+import { FormEvent, useEffect, useState } from "react";
+import { PageShell } from "@/components/page-shell";
 import { createClient } from "@/lib/supabase/client";
 
 export default function Login() {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [message, setMessage] = useState(""); const [busy, setBusy] = useState(false);
-  async function submit(e: FormEvent) { e.preventDefault(); setMessage(""); setBusy(true); try { const db = createClient(); const result = mode === "signin" ? await db.auth.signInWithPassword({ email, password }) : await db.auth.signUp({ email, password }); if (result.error) throw result.error; setMessage(mode === "signup" ? "Check your email to confirm your account." : "Signed in. Return to the dashboard to continue."); } catch (err) { setMessage(err instanceof Error ? err.message : "Authentication is not configured."); } finally { setBusy(false); } }
-  async function google() { setBusy(true); try { const db = createClient(); const { error } = await db.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${location.origin}/auth/callback` } }); if (error) throw error; } catch (err) { setMessage(err instanceof Error ? err.message : "Google sign-in is unavailable."); setBusy(false); } }
-  return <main className="grid min-h-screen place-items-center bg-canvas px-4"><section className="w-full max-w-md rounded-2xl border border-line bg-white p-8 shadow-card"><Link href="/" className="text-lg font-bold">fundscope<span className="text-brand">.</span></Link><h1 className="mt-8 text-2xl font-semibold">{mode === "signin" ? "Welcome back" : "Create your account"}</h1><p className="mt-2 text-sm text-muted">Secure access to your mutual fund workspace.</p><button onClick={google} disabled={busy} className="mt-7 w-full rounded-lg border border-line px-4 py-3 text-sm font-semibold disabled:opacity-50">Continue with Google</button><div className="my-5 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-line"/>or with email<span className="h-px flex-1 bg-line"/></div><form onSubmit={submit} className="space-y-4"><label className="block text-xs font-medium">Email<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} className="mt-1.5 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-brand"/></label><label className="block text-xs font-medium">Password<input type="password" required minLength={8} value={password} onChange={e=>setPassword(e.target.value)} className="mt-1.5 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-brand"/></label><button disabled={busy} className="w-full rounded-lg bg-brand px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}</button></form>{message && <p role="status" className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">{message}</p>}<p className="mt-5 text-center text-xs text-muted">{mode === "signin" ? "New to Fundscope?" : "Already have an account?"} <button onClick={()=>setMode(mode === "signin" ? "signup" : "signin")} className="font-semibold text-brand">{mode === "signin" ? "Create an account" : "Sign in"}</button></p></section></main>;
+  const [user, setUser] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    try {
+      const db = createClient();
+      db.auth.getUser().then(({ data }) => setUser(data.user?.email ?? null));
+      const { data } = db.auth.onAuthStateChange((_e, session) => setUser(session?.user.email ?? null));
+      return () => data.subscription.unsubscribe();
+    } catch { /* Shown when a button is pressed. */ }
+  }, []);
+
+  async function run(action: (db: ReturnType<typeof createClient>) => Promise<{ error: Error | null }>, done: string) {
+    setBusy(true); setMessage("");
+    try {
+      const { error } = await action(createClient());
+      if (error) throw error;
+      setMessage(done);
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Sign-in is not set up.");
+    } finally { setBusy(false); }
+  }
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    run((db) => mode === "signin" ? db.auth.signInWithPassword({ email, password }) : db.auth.signUp({ email, password }),
+      mode === "signin" ? "Signed in." : "Check your email to confirm your account.");
+  };
+
+  return (
+    <PageShell title={user ? "Your account" : mode === "signin" ? "Sign in" : "Create your account"} intro={user ? `Signed in as ${user}.` : "Use Google or your email address."}>
+      <section className="panel max-w-md p-6">
+        {user ? (
+          <button onClick={() => run((db) => db.auth.signOut(), "Signed out.")} disabled={busy} className="btn-primary w-full">Sign out</button>
+        ) : (
+          <>
+            <button onClick={() => run((db) => db.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${location.origin}/auth/callback` } }), "Opening Google…")}
+              disabled={busy} className="btn w-full border border-line hover:border-brand">Continue with Google</button>
+            <form onSubmit={submit} className="mt-5 space-y-4 border-t border-line pt-5">
+              <label className="block text-sm font-semibold">Email<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="field mt-1.5 font-normal" /></label>
+              <label className="block text-sm font-semibold">Password<input type="password" required minLength={8} autoComplete={mode === "signin" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="field mt-1.5 font-normal" /></label>
+              <button disabled={busy} className="btn-primary w-full">{busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}</button>
+            </form>
+            <button onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setMessage(""); }} className="mt-4 w-full text-sm font-semibold text-brand">
+              {mode === "signin" ? "Create an account instead" : "I already have an account"}
+            </button>
+          </>
+        )}
+        {message && <p role="status" className="mt-4 rounded-xl bg-canvas p-3 text-sm">{message}</p>}
+      </section>
+    </PageShell>
+  );
 }
