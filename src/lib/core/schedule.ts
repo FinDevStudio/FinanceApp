@@ -23,3 +23,13 @@ export function isDue(times: string[], now: number, last: { at: number; failed: 
   if (!last || last.at < latestSlot(times, now)) return true;
   return retry && last.failed && now - last.at >= 600_000;
 }
+
+/**
+ * Fund houses publish last month's portfolios in the first half of each month, so holdings are
+ * looked for once a day from the 2nd to the 16th, after 09:30. Returns today's date if due.
+ */
+export function holdingsDue(now: number, lastRunDay: string | null) {
+  const india = new Date(now + 330 * 60_000).toISOString();
+  const today = india.slice(0, 10), date = Number(india.slice(8, 10));
+  return date >= 2 && date <= 16 && india.slice(11, 16) >= "09:30" && lastRunDay !== today ? today : null;
+}

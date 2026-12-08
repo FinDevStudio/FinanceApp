@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import { judge, type AlertRule } from "../src/lib/core/alerts.ts";
 import { isGoldScheme, parseNavAll } from "../src/lib/core/amfi.ts";
 import { goldPerGram } from "../src/lib/core/gold.ts";
 import { fromApi, indiaToday, priceBand, stage } from "../src/lib/core/ipo.ts";
-import { isDue, latestSlot, SCHEDULE } from "../src/lib/core/schedule.ts";
+import { holdingsDue, isDue, latestSlot, SCHEDULE } from "../src/lib/core/schedule.ts";
+import { overlap } from "../src/lib/core/overlap.ts";
 
 const FILE = `Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
 
@@ -113,4 +115,35 @@ test("the local scheduler runs on time, once, and catches up after sleep", () =>
   assert.equal(isDue(SCHEDULE.gold, at("11:40"), ran("11:30", true), true), true);
   assert.equal(isDue(SCHEDULE.ipo, at("12:50"), ran("12:30", true), false), false);
   assert.equal(isDue(SCHEDULE.nav, at("08:00"), null, true), true);
+});
+
+test("overlap adds the smaller weight of every share two funds both hold", () => {
+  const h = (isin: string, weight: number, asset = "Equity") => ({ name: isin, isin, asset, weight });
+  const a = [h("HDFC", 8), h("INFY", 5), h("TCS", 4), h("GSEC", 20, "Debt"), h("", 3, "Cash")];
+  const b = [h("HDFC", 5), h("INFY", 7), h("RIL", 9), h("GSEC", 20, "Debt")];
+  const result = overlap(a, b);
+  assert.equal(result.percent, 10);
+  assert.deepEqual(result.common.map((c) => c.isin), ["HDFC", "INFY"]);
+  assert.equal(overlap(a, a).percent, 17);
+  assert.equal(overlap(a, []).percent, 0);
+  // The same company listed twice in a file counts once, with both amounts.
+  assert.equal(overlap([h("X", 2), h("X", 3)], [h("X", 4)]).percent, 4);
+});
+
+test("holdings are looked for once a day in the first half of the month", () => {
+  const at = (day: string, time: string) => Date.parse(`2026-12-${day}T${time}:00+05:30`);
+  assert.equal(holdingsDue(at("08", "10:00"), null), "2026-12-08");
+  assert.equal(holdingsDue(at("08", "18:00"), "2026-12-08"), null);
+  assert.equal(holdingsDue(at("09", "09:29"), "2026-12-08"), null);
+  assert.equal(holdingsDue(at("01", "12:00"), null), null);
+  assert.equal(holdingsDue(at("16", "12:00"), null), "2026-12-16");
+  assert.equal(holdingsDue(at("17", "12:00"), null), null);
+});
+
+test("a company with Future in its name is a share, not a futures contract", () => {
+  const { fhAsset_ } = createRequire(import.meta.url)("../ingestion/holdings/vendor/src/core.js");
+  const type = (name: string, head = "") => fhAsset_({ name, head, isin: "INE0LRY01011", w: 1 });
+  assert.equal(type("QUADRANT FUTURE TEK LIMITED"), "Equity");
+  assert.equal(type("Reliance Industries Limited November 2026 Future"), "Derivative");
+  assert.equal(type("Bharti Airtel Ltd.", "Index / Stock Futures"), "Derivative");
 });

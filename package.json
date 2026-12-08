@@ -8,7 +8,8 @@
     "start": "next start",
     "test": "node --test tests/core.test.ts",
     "typecheck": "tsc --noEmit",
-    "job": "node scripts/job.mjs"
+    "job": "node scripts/job.mjs",
+    "holdings": "node ingestion/holdings/run.js"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",
@@ -16,9 +17,11 @@
     "lucide-react": "^0.468.0",
     "next": "^15.1.6",
     "nodemailer": "^10.6.4",
+    "playwright-core": "^1.65.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "recharts": "^2.15.0"
+    "recharts": "^2.15.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",

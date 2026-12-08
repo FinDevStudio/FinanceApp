@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 
 const links = [
   ["/funds", "Funds"],
+  ["/overlap", "Overlap"],
   ["/gold", "Gold"],
   ["/gold-funds", "Gold funds"],
   ["/ipo", "IPOs"],

@@ -1,4 +1,7 @@
-import { isDue, SCHEDULE } from "@/lib/core/schedule";
+import { spawn } from "node:child_process";
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { holdingsDue, isDue, SCHEDULE } from "@/lib/core/schedule";
 import { adminClient } from "@/lib/supabase/admin";
 import { runJob } from "./run";
 
@@ -34,6 +37,24 @@ async function tick() {
   }
 }
 
+/** Runs the holdings script on its own, so a slow download never holds up prices or alerts. Off unless HOLDINGS_AUTO=on. */
+function startHoldings() {
+  if (process.env.HOLDINGS_AUTO !== "on") return;
+  const folder = path.join(process.cwd(), "ingestion", "holdings");
+  const marker = path.join(folder, "work", "last-auto-run");
+  let last: string | null = null;
+  try { last = readFileSync(marker, "utf8").trim(); } catch { last = null; }
+  const today = holdingsDue(Date.now(), last);
+  if (!today) return;
+  mkdirSync(path.dirname(marker), { recursive: true });
+  writeFileSync(marker, today);
+  const log = openSync(path.join(folder, "work", "last-run.log"), "w");
+  say("holdings: started, details in ingestion/holdings/work/last-run.log");
+  spawn(process.execPath, [path.join(folder, "run.js")], { stdio: ["ignore", log, log] })
+    .on("exit", (code) => say(code === 0 ? "holdings: finished" : `holdings failed (code ${code})`));
+  closeSync(log);
+}
+
 /** Checks once a minute while the app is running. */
 export function startScheduler() {
   if (store.fundscopeScheduler) return;
@@ -43,6 +64,7 @@ export function startScheduler() {
     if (busy) return;
     busy = true;
     try {
+      startHoldings();
       await tick();
     } catch (error) {
       say(`could not check the schedule: ${error instanceof Error ? error.message : "unknown error"}`);
