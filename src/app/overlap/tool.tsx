@@ -1,120 +1,57 @@
 "use client";
-import { useEffect, useState } from "react";
-import type { overlap } from "@/lib/core/overlap";
+import { useEffect, useMemo, useState } from "react";
+import type { analyzePortfolio } from "@/lib/core/overlap";
 
-export type Choice = { id: string; name: string };
-type Result = ReturnType<typeof overlap>;
+export type Choice = { id: string; portfolioId: string | null; name: string; parentName: string; plan: string; option: string; code: string; category: string; houseName: string; available: boolean };
+type Analysis = ReturnType<typeof analyzePortfolio>;
+type Suggestion = { id: string; name: string; overlapWithClosestFund: number; duplicatedExposureAfter: number; reducedExposure: number; newStocks: number };
 
-function Picker({ label, colour, choices, value, onPick }: { label: string; colour: string; choices: Choice[]; value: Choice; onPick: (c: Choice) => void }) {
-  const [text, setText] = useState<string | null>(null);
-  const words = (text ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  const found = choices.filter((c) => words.every((w) => c.name.toLowerCase().includes(w))).slice(0, 8);
-  const pick = (c: Choice) => { onPick(c); setText(null); (document.activeElement as HTMLElement | null)?.blur(); };
-
-  return (
-    <div className="relative">
-      <label className="mb-1.5 flex items-center gap-2 text-sm font-semibold">
-        <span className={`h-3 w-3 rounded-full ${colour}`} />
-        {label}
-      </label>
-      <input aria-label={label} className="field" value={text ?? value.name} placeholder="Type a fund name"
-        onFocus={() => setText("")} onBlur={() => setText(null)} onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && found[0]) pick(found[0]);
-          if (e.key === "Escape") e.currentTarget.blur();
-        }} />
-      {text !== null && (
-        <ul className="panel absolute z-20 mt-1 max-h-80 w-full overflow-auto py-1">
-          {found.map((c) => (
-            <li key={c.id}>
-              <button type="button" className="block w-full px-3.5 py-2 text-left text-sm hover:bg-canvas"
-                onMouseDown={(e) => e.preventDefault()} onClick={() => pick(c)}>{c.name}</button>
-            </li>
-          ))}
-          {!found.length && <li className="px-3.5 py-2 text-sm text-muted">No fund by that name in the holdings loaded so far.</li>}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-export function OverlapTool({ choices, first, second }: { choices: Choice[]; first: Choice; second: Choice }) {
-  const [a, setA] = useState(first);
-  const [b, setB] = useState(second);
-  const [result, setResult] = useState<Result | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [all, setAll] = useState(false);
-
+export function OverlapTool({ choices, first, second, month }: { choices: Choice[]; first: Choice; second: Choice; month: string }) {
+  const [selected, setSelected] = useState<Choice[]>([first, second]);
+  const [query, setQuery] = useState("");
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [alternative, setAlternative] = useState<Choice | null>(null);
+  const results = useMemo(() => query.trim() ? choices.filter(c => c.name.toLowerCase().includes(query.toLowerCase())).slice(0, 20) : [], [choices, query]);
   useEffect(() => {
-    let current = true;
-    setFailed(false);
-    fetch(`/api/overlap?a=${encodeURIComponent(a.id)}&b=${encodeURIComponent(b.id)}`)
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then((data: Result) => { if (current) { setResult(data); setAll(false); } })
-      .catch(() => { if (current) { setResult(null); setFailed(true); } });
-    return () => { current = false; };
-  }, [a.id, b.id]);
-
-  const percent = result?.percent ?? 0;
-  const apart = 130 * (1 - Math.min(100, percent) / 100);
-  const most = Math.max(1, ...(result?.common ?? []).map((c) => Math.max(c.a, c.b)));
-  const shown = result ? (all ? result.common : result.common.slice(0, 15)) : [];
-
-  return (
-    <div className="space-y-5">
-      <div className="panel grid gap-4 p-5 md:grid-cols-2">
-        <Picker label="First fund" colour="bg-cyan" choices={choices} value={a} onPick={setA} />
-        <Picker label="Second fund" colour="bg-magenta" choices={choices} value={b} onPick={setB} />
-      </div>
-
-      {failed && <p role="alert" className="panel p-6 text-sm">Could not compare these two funds. Reload the page and try again.</p>}
-
-      {result && (
-        <>
-          <div className="panel flex flex-col items-center gap-6 p-6 md:flex-row md:justify-center md:gap-14">
-            <svg viewBox="0 0 300 170" className="w-72" aria-hidden>
-              <circle cx={150 - apart / 2} cy="85" r="75" className="fill-cyan transition-all duration-700 [mix-blend-mode:multiply]" opacity="0.75" />
-              <circle cx={150 + apart / 2} cy="85" r="75" className="fill-magenta transition-all duration-700 [mix-blend-mode:multiply]" opacity="0.65" />
-            </svg>
-            <div role="status" className="text-center md:text-left">
-              <p className="font-display text-7xl font-bold tabular-nums">{percent.toFixed(1)}%</p>
-              <p className="mt-1 font-semibold">overlap in shares</p>
-              <p className="mt-2 text-sm text-muted">
-                {result.common.length} companies in both. The first fund holds {result.countA}, the second {result.countB}.
-              </p>
-            </div>
-          </div>
-
-          <section className="panel overflow-hidden">
-            <h2 className="border-b border-line p-5 text-xl font-bold">Companies both funds hold</h2>
-            {!result.common.length && <p className="p-8 text-center text-sm text-muted">These two funds have no company in common.</p>}
-            <ul className="divide-y divide-line">
-              {shown.map((c) => (
-                <li key={c.isin} className="grid items-center gap-2 px-5 py-3 md:grid-cols-[1fr_1.2fr_5rem]">
-                  <span className="text-sm font-semibold">{c.name}</span>
-                  <span className="space-y-1" aria-label={`${c.a.toFixed(2)}% of the first fund, ${c.b.toFixed(2)}% of the second`}>
-                    {([[c.a, "bg-cyan"], [c.b, "bg-magenta"]] as const).map(([weight, colour]) => (
-                      <span key={colour} className="flex items-center gap-2 text-xs tabular-nums text-muted">
-                        <span className="h-2 flex-1 overflow-hidden rounded-full bg-canvas">
-                          <span className={`grow-x block h-full rounded-full ${colour}`} style={{ width: `${(weight / most) * 100}%` }} />
-                        </span>
-                        <span className="w-12 text-right">{weight.toFixed(2)}%</span>
-                      </span>
-                    ))}
-                  </span>
-                  <span className="text-right text-sm font-bold tabular-nums">{c.shared.toFixed(2)}%</span>
-                </li>
-              ))}
-            </ul>
-            {result.common.length > 15 && (
-              <button type="button" className="w-full border-t border-line p-4 text-sm font-semibold text-brand" onClick={() => setAll(!all)}>
-                {all ? "Show fewer" : `Show all ${result.common.length}`}
-              </button>
-            )}
-          </section>
-          <p className="text-xs text-muted">Overlap adds up the smaller percentage for every company both funds hold. Debt, cash and derivatives are not counted.</p>
-        </>
-      )}
-    </div>
-  );
+    let live = true;
+    setBusy(true); setError("");
+    fetch(`/api/overlap?ids=${selected.map(f => encodeURIComponent(f.id)).join(",")}`).then(r => r.ok ? r.json() : Promise.reject())
+      .then(d => { if (live) { setAnalysis(d.result as Analysis); setSuggestions(d.recommendations ?? []); } }).catch(() => { if (live) setError("Could not compare these funds. Try again."); })
+      .finally(() => { if (live) setBusy(false); });
+    return () => { live = false; };
+  }, [selected]);
+  const add = (choice: Choice) => { if (!selected.some(s => s.id === choice.id) && selected.length < 8) setSelected([...selected, choice]); setQuery(""); };
+  const replace = (old: Choice, next: Choice) => { setSelected(selected.map(s => s.id === old.id ? next : s)); setAlternative(null); };
+  const top = analysis?.stocks.slice(0, 20) ?? [];
+  const maxStock = Math.max(1, ...top.map(s => s.exposure));
+  const maxSector = Math.max(1, ...(analysis?.sectors.slice(0, 8) ?? []).map(s => s.exposure));
+  const pair = analysis?.pairwise.find(p => (p.a === first.id && p.b === second.id) || (p.a === second.id && p.b === first.id));
+  return <div className="space-y-5">
+    <section className="panel space-y-4 p-5">
+      <div className="flex flex-wrap gap-2">{selected.map((s, i) => <span key={s.id} className="inline-flex items-center gap-2 rounded-full bg-canvas px-3 py-2 text-sm"><i className={`h-2.5 w-2.5 rounded-full ${["bg-cyan","bg-magenta","bg-brand","bg-marigold"][i % 4]}`} />{s.name}<button aria-label={`Remove ${s.name}`} className="text-muted" onClick={() => selected.length > 2 && setSelected(selected.filter(x => x.id !== s.id))}>×</button></span>)}</div>
+      <div className="flex gap-2"><input className="field" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search and add another fund" aria-label="Search funds to add" /></div>
+      {results.length > 0 && <ul className="panel max-h-72 overflow-auto">{results.map(c => <li key={c.id}><button disabled={!c.available} className="w-full p-2 text-left text-sm enabled:hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-50" onClick={() => add(c)}><span className="block">{c.parentName}</span><span className="block text-xs text-muted">{c.houseName} · {c.plan} · {c.option} · {c.category} · AMFI {c.code}{c.available ? " · Holdings available" : " · Holdings unavailable"}</span></button></li>)}</ul>}
+      <p className="text-xs text-muted">Choose an exact AMFI plan and option. Each option is mapped to its fund-house monthly holdings file, which may represent multiple scheme variants together. Select 2–8 variants. Each is treated as an equal share; this is not your personal allocation.</p>
+      {selected.length < 8 && <div className="flex gap-2">{choices.filter(c => !selected.some(s => s.id === c.id)).slice(0, 6).map(c => <button key={c.id} className="text-xs text-brand" onClick={() => add(c)}>+ {c.name}</button>)}</div>}
+    </section>
+    {error && <p role="alert" className="panel p-5 text-sm">{error}</p>}
+    {busy && <p className="text-sm text-muted">Comparing the latest available holdings…</p>}
+    {analysis && <>
+      <section className="panel p-6">
+        <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs uppercase tracking-wide text-muted">Diversification score</p><p className="font-display text-6xl font-bold">{analysis.diversificationScore?.toFixed(0) ?? "—"}<span className="text-2xl">/100</span></p></div><div className="max-w-xl text-sm text-muted"><p>Across {selected.length} equally weighted funds, {analysis.duplicatedExposure.toFixed(1)}% of total equity exposure is duplicated beyond each stock’s largest single-fund contribution.</p><p className="mt-2">Score = 100 minus duplicated exposure as a share of equity exposure. Higher means less duplication; it does not measure investment quality or risk.</p></div></div>
+        {analysis.identicalPairs.length > 0 && <p className="mt-4 rounded-lg bg-marigold/30 p-3 text-sm">Some selected variants have effectively identical share holdings in this reporting month. They represent the same underlying portfolio for this analysis.</p>}
+        {pair && <p className="mt-4 text-sm">Your first two funds have <b>{pair.percent.toFixed(1)}% stock overlap</b>. In simple terms, that much of their equity portfolio weights is represented by the same stocks, counted using the smaller weight for each shared stock. {pair.percent >= 25 ? "The shared positions are substantial, so owning both may add less stock diversification than expected." : pair.percent >= 10 ? "They share some companies while retaining distinct holdings." : "Their reported stock portfolios are relatively different."}</p>}
+      </section>
+      <section className="panel overflow-hidden"><h2 className="border-b border-line p-5 text-xl font-bold">Overlap matrix</h2><div className="overflow-x-auto"><table className="w-full min-w-[560px] text-sm"><thead><tr><th className="p-3 text-left">Fund</th>{selected.map(s => <th key={s.id} className="p-3 text-right">{s.name}</th>)}</tr></thead><tbody>{selected.map(a => <tr className="border-t border-line" key={a.id}><th className="p-3 text-left">{a.name}</th>{selected.map(b => <td key={b.id} className="p-3 text-right tabular-nums">{a.id === b.id ? "—" : `${(analysis.pairwise.find(p => (p.a === a.id && p.b === b.id) || (p.a === b.id && p.b === a.id))?.percent ?? 0).toFixed(1)}%`}</td>)}</tr>)}</tbody></table></div></section>
+      {pair && <section className="panel overflow-hidden"><h2 className="border-b border-line p-5 text-xl font-bold">Shared and unique stocks: first two funds</h2><div className="grid gap-4 p-5 text-sm sm:grid-cols-2"><p>{pair.common.length} shared stocks · {pair.uniqueA.length} unique to {first.name}</p><p>{pair.uniqueB.length} unique to {second.name}</p></div><div className="overflow-x-auto"><table className="w-full min-w-[480px] text-sm"><thead><tr className="border-t border-line text-muted"><th className="p-3 text-left">Stock</th><th className="p-3 text-right">{first.name}</th><th className="p-3 text-right">{second.name}</th><th className="p-3 text-right">Shared weight</th></tr></thead><tbody>{pair.common.slice(0, 15).map(c=><tr className="border-t border-line" key={c.isin}><td className="p-3">{c.name}<span className="block text-xs text-muted">{c.sector || "Sector not reported"}</span></td><td className="p-3 text-right">{c.a.toFixed(2)}%</td><td className="p-3 text-right">{c.b.toFixed(2)}%</td><td className="p-3 text-right font-semibold">{c.shared.toFixed(2)}%</td></tr>)}</tbody></table></div></section>}
+      <section className="panel overflow-hidden"><h2 className="border-b border-line p-5 text-xl font-bold">Largest combined stock exposures</h2><p className="px-5 pt-3 text-xs text-muted">Average share weight across your equally weighted selection. Values show how much each stock contributes to the comparison.</p><div className="divide-y divide-line">{top.map(s => <div key={s.isin} className="grid gap-2 px-5 py-3 md:grid-cols-[1fr_2fr_5rem]"><div><b className="text-sm">{s.name}</b><p className="text-xs text-muted">{s.sector ?? "Sector not reported"} · {s.fundsHolding}/{selected.length} funds</p></div><div className="self-center"><span className="block h-2 rounded-full bg-cyan" style={{ width: `${Math.min(100, s.exposure / maxStock * 100)}%` }} /></div><b className="text-right text-sm">{s.exposure.toFixed(2)}%</b></div>)}</div></section>
+      <div className="grid gap-5 md:grid-cols-2"><section className="panel p-5"><h2 className="text-xl font-bold">Sector exposure</h2><div className="mt-4 space-y-3">{analysis.sectors.slice(0, 8).map(s => <div key={s.sector}><div className="flex justify-between text-sm"><span>{s.sector}</span><b>{s.exposure.toFixed(1)}%</b></div><span className="mt-1 block h-2 rounded-full bg-magenta" style={{ width: `${Math.min(100,s.exposure/maxSector*100)}%` }} /></div>)}</div></section><section className="panel p-5"><h2 className="text-xl font-bold">Portfolio notes</h2><p className="mt-3 text-sm text-muted">Top five stocks account for {analysis.equityExposure ? (analysis.concentration / selected.length).toFixed(1) : "0.0"}% of the average fund equity sleeve. The holdings file does not report market-cap classifications, so this comparison cannot reliably quantify large, mid or small-cap diversification.</p><p className="mt-3 text-sm text-muted">Sector tags come from fund disclosures; unclassified holdings are grouped separately.</p></section></div>
+      <section className="panel p-5"><h2 className="text-xl font-bold">What if I replace a fund?</h2><p className="mt-2 text-sm text-muted">Choose a replacement from the available portfolios and compare the updated matrix and exposures. The selected portfolio view updates immediately after selection.</p><div className="mt-3 flex flex-wrap gap-2">{selected.map(s => <button key={s.id} className="rounded-full border border-line px-3 py-2 text-sm" onClick={() => setAlternative(s)}>Replace {s.name}</button>)}</div>{alternative && <div className="mt-3 flex flex-wrap gap-2"><select aria-label="Replacement fund" className="field" onChange={e => { const c=choices.find(x=>x.id===e.target.value); if(c) replace(alternative,c); }} defaultValue=""><option value="" disabled>Select replacement</option>{choices.filter(c => !selected.some(s=>s.id===c.id)).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><button className="text-sm text-muted" onClick={()=>setAlternative(null)}>Cancel</button></div>}</section>
+      <section className="panel p-5"><h2 className="text-xl font-bold">Research alternatives with lower duplication</h2><p className="mt-2 text-sm text-muted">Suggestions retain a broadly similar reported equity weight (within 20 percentage points) and reduce duplicated exposure in a what-if replacement. Category, investment strategy and market-cap data are not present in this holdings feed, so check those details before comparing funds.</p>{suggestions.length ? <div className="mt-4 divide-y divide-line">{suggestions.map(s=><div key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><b className="text-sm">{s.name}</b><p className="text-xs text-muted">Adds {s.newStocks} stocks not currently held · reduces duplicated exposure by {s.reducedExposure.toFixed(2)} percentage points</p></div><button className="rounded-full border border-line px-3 py-2 text-sm" onClick={()=>{ const old=selected.find(f=>f.id===alternative?.id) ?? selected[0]; const replacement=choices.find(f=>f.portfolioId===s.id && f.available && f.plan==="Direct" && /growth/i.test(f.option)) ?? choices.find(f=>f.portfolioId===s.id && f.available); if(old && replacement) replace(old,replacement); }}>Compare replacement</button></div>)}</div> : <p className="mt-3 text-sm text-muted">No available alternative in this reporting month reduced duplicated exposure while retaining a similar equity weight.</p>}<p className="mt-3 text-xs text-muted">These are research ideas based only on disclosed holdings. They are not personalized advice or an instruction to sell or switch.</p></section>
+      <p className="text-xs text-muted">Holdings reporting month: {new Date(`${month}-01T00:00:00`).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}. Stock overlap uses ISIN and positive equity weights only; debt, cash, gold and other assets are excluded from stock overlap. Negative cash/payable entries are not treated as stock exposure. This is an educational comparison, not financial advice.</p>
+    </>}
+  </div>;
 }

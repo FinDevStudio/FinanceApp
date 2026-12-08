@@ -6,7 +6,27 @@ import { isGoldScheme, parseNavAll } from "../src/lib/core/amfi.ts";
 import { goldPerGram } from "../src/lib/core/gold.ts";
 import { fromApi, indiaToday, priceBand, stage } from "../src/lib/core/ipo.ts";
 import { holdingsDue, isDue, latestSlot, SCHEDULE } from "../src/lib/core/schedule.ts";
-import { overlap } from "../src/lib/core/overlap.ts";
+import { analyzePortfolio, analyzeWeightedPortfolio, overlap } from "../src/lib/core/overlap.ts";
+import { historicalPortfolio, portfolioAlerts, simulateInvestments } from "../src/lib/core/portfolio-lab.ts";
+import { calculateXirr, classifyCasTransaction, holdingReturns, matchAmfiScheme, normalizeCasTransaction, reconcileUnits } from "../src/lib/core/cas.ts";
+import { CasPdfError, extractCasPdf } from "../src/lib/cas/pdf.ts";
+
+function textPdf(text: string) {
+  const body = `BT /F1 12 Tf 72 720 Td (${text.replace(/[()\\]/g, "\\$&")}) Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${Buffer.byteLength(body)} >>\nstream\n${body}\nendstream`,
+  ];
+  let pdf = "%PDF-1.4\n", offsets = [0];
+  for (let i = 0; i < objects.length; i++) { offsets.push(Buffer.byteLength(pdf)); pdf += `${i + 1} 0 obj\n${objects[i]}\nendobj\n`; }
+  const xref = Buffer.byteLength(pdf); pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1)) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(pdf, "binary");
+}
 
 const FILE = `Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
 
@@ -39,6 +59,45 @@ test("reads the AMFI file: headings, plans, ISINs and gold funds", () => {
   assert.equal(rows[2].track_history, true);
   assert.equal(rows[0].track_history, false);
   assert.equal(isGoldScheme("Golden Opportunities Fund"), false);
+});
+
+test("normalizes CAS transactions and reconciles units without forcing unsupported rows", () => {
+  assert.equal(classifyCasTransaction("SIP Purchase"), "purchase");
+  assert.equal(classifyCasTransaction("Switch Out to another scheme"), "switch_out");
+  assert.equal(classifyCasTransaction("IDCW reinvestment"), "dividend_reinvestment");
+  const txns = [
+    normalizeCasTransaction({ date: "2025-01-01", description: "SIP Purchase", units: 10, amount: 100, nav: 10 }),
+    normalizeCasTransaction({ date: "2025-02-01", description: "Redemption", units: 2, amount: 24, nav: 12 }),
+    normalizeCasTransaction({ date: "2025-03-01", description: "Unclassified adjustment", units: 1 }),
+  ];
+  assert.deepEqual(reconcileUnits(5, 13, txns), { calculatedClosing: 13, difference: 0, reconciled: false, excluded: 1, reason: "1 transaction(s) lacked supported unit effects." });
+  assert.throws(() => normalizeCasTransaction({ date: "01-01-2025", description: "Purchase" }));
+});
+
+test("matches CAS schemes by exact identity and leaves multiple variants unresolved", () => {
+  const schemes = [
+    { code: "1", name: "Acme Equity Fund", amc: "Acme Mutual Fund", isin: "INF0001", plan: "Direct", option: "Growth" },
+    { code: "2", name: "Acme Equity Fund", amc: "Acme Mutual Fund", isin: "INF0002", plan: "Regular", option: "Growth" },
+  ];
+  assert.equal(matchAmfiScheme({ isin: "inf0001", name: "Unknown" }, schemes).candidates[0].scheme.code, "1");
+  assert.equal(matchAmfiScheme({ name: "Acme Equity Fund", amc: "Acme Mutual Fund" }, schemes).status, "ambiguous");
+  assert.equal(matchAmfiScheme({ name: "Acme Equity Fund", amc: "Acme Mutual Fund", plan: "Direct", option: "Growth" }, schemes).status, "matched");
+});
+
+test("calculates XIRR and statement valuation only when source values are sufficient", () => {
+  const rate = calculateXirr([{ date: "2025-01-01", amount: -100 }, { date: "2026-01-01", amount: 110 }]);
+  assert.ok(rate !== null && Math.abs(rate - 0.0997) < 0.002);
+  assert.equal(calculateXirr([{ date: "2025-01-01", amount: -100 }]), null);
+  assert.deepEqual(holdingReturns(10, 12, 100), { marketValue: 120, gain: 20, absoluteReturnPercent: 20 });
+  assert.equal(holdingReturns(10, null, 100).marketValue, null);
+});
+
+test("extracts actual text from a PDF in memory and rejects non-PDF inputs", async () => {
+  const result = await extractCasPdf(textPdf("CAMS Consolidated Account Statement"));
+  assert.equal(result.provider, "CAMS");
+  assert.equal(result.pageCount, 1);
+  assert.match(result.text, /CAMS Consolidated Account Statement/);
+  await assert.rejects(() => extractCasPdf(Buffer.from("not a pdf")), (error: unknown) => error instanceof CasPdfError && error.code === "invalid_pdf");
 });
 
 test("calculates gold per gram and rejects nonsense", () => {
@@ -128,6 +187,93 @@ test("overlap adds the smaller weight of every share two funds both hold", () =>
   assert.equal(overlap(a, []).percent, 0);
   // The same company listed twice in a file counts once, with both amounts.
   assert.equal(overlap([h("X", 2), h("X", 3)], [h("X", 4)]).percent, 4);
+});
+
+test("multi-fund analysis computes equal-weight stock duplication without averaging pairwise scores", () => {
+  const h = (isin: string, weight: number, industry = "Banks") => ({ name: isin, isin, asset: "Equity", weight, industry });
+  const funds = [
+    { id: "a", name: "A", holdings: [h("X", 10), h("A", 5)] },
+    { id: "b", name: "B", holdings: [h("X", 6), h("B", 5)] },
+    { id: "c", name: "C", holdings: [h("X", 2), h("C", 5)] },
+  ];
+  const result = analyzePortfolio(funds);
+  const x = result.stocks.find(s => s.isin === "X")!;
+  assert.equal(x.exposure, 6); // (10 + 6 + 2) / 3
+  assert.equal(result.duplicatedExposure, 8 / 3); // (6 + 2) / 3 for X
+  assert.equal(result.pairwise.length, 3);
+  assert.equal(result.diversificationScore, 100 * (1 - (8 / 3) / 11));
+  assert.equal(result.sectors.find(s => s.sector === "Banks")?.exposure, 11);
+});
+
+test("portfolio analysis handles identical funds and excludes debt and negative positions", () => {
+  const holdings = [
+    { name: "Share", isin: "ISIN-X", asset: "Equity", weight: 20, industry: "Tech" },
+    { name: "Debt", isin: "ISIN-D", asset: "Debt", weight: 40 },
+    { name: "Payable", isin: "", asset: "Cash", weight: -2 },
+  ];
+  const result = analyzePortfolio([{ id: "a", name: "A", holdings }, { id: "b", name: "B", holdings }]);
+  assert.equal(result.pairwise[0].samePortfolio, true);
+  assert.deepEqual(result.identicalPairs, [["a", "b"]]);
+  assert.equal(result.equityExposure, 20);
+  assert.equal(result.diversificationScore, 50);
+});
+
+test("market-value weighted exposure uses equity value, deduplicates ISINs and reports missing coverage", () => {
+  const h = (isin: string, weight: number, asset = "Equity", industry?: string) => ({ name: isin, isin, asset, weight, industry });
+  const result = analyzeWeightedPortfolio([
+    { id: "large", name: "Large", marketValue: 1000, holdings: [h("X", 10, "Equity", "Banks"), h("X", 5, "Equity", "Banks"), h("BOND", 80, "Debt")] },
+    { id: "small", name: "Small", marketValue: 500, holdings: [h("X", 20, "Equity", "Banks"), h("Y", 10, "Equity", "Tech")] },
+    { id: "unknown", name: "Unknown", marketValue: 250, holdings: [] },
+  ]);
+  assert.equal(result.available, true);
+  if (!result.available) return;
+  assert.equal(result.totalEquityValue, 300); // 150 + 150, excludes the debt portion
+  assert.deepEqual(result.unavailable, ["unknown"]);
+  assert.equal(result.equityCoveragePct, 100 * 1500 / 1750); // covered scheme value / all known scheme value
+  assert.equal(result.stocks.find(s => s.isin === "X")?.exposureValue, 250);
+  assert.equal(result.stocks.find(s => s.isin === "X")?.exposurePct, 250 / 300 * 100);
+  assert.equal(result.sectors.find(s => s.sector === "Banks")?.exposureValue, 250);
+});
+
+test("simulates lump sums and monthly SIPs with monthly compounding", () => {
+  const flat = simulateInvestments([{ id: "a", amount: 1200, sip: 100 }], 12, 0);
+  assert.equal(flat.invested, 2400);
+  assert.equal(flat.value, 2400);
+  assert.equal(flat.gain, 0);
+  const lump = simulateInvestments([{ id: "a", amount: 1000, sip: 0 }], 12, 12);
+  assert.ok(Math.abs(lump.value - 1120) < 0.01);
+  assert.equal(lump.contributions[0].invested, 1000);
+  const sipOnly = simulateInvestments([{ id: "a", amount: 0, sip: 100 }], 12, 12);
+  const monthlyRate = 1.12 ** (1 / 12) - 1;
+  assert.ok(Math.abs(sipOnly.value - 100 * (((1 + monthlyRate) ** 12 - 1) / monthlyRate) * (1 + monthlyRate)) < 0.01);
+});
+
+test("historical portfolio aligns exact common dates and calculates return and drawdown", () => {
+  const result = historicalPortfolio([
+    { id: "a", name: "A", navs: [{ date: "2024-01-01", nav: 10 }, { date: "2024-01-02", nav: 11 }, { date: "2024-01-03", nav: 9 }] },
+    { id: "b", name: "B", navs: [{ date: "2024-01-01", nav: 20 }, { date: "2024-01-03", nav: 18 }] },
+  ], { a: 50, b: 50 }, 3650);
+  assert.deepEqual(result.points.map(p => p.date), ["2024-01-01", "2024-01-03"]);
+  assert.equal(result.points[0].value, 100);
+  assert.equal(result.points[1].value, 90);
+  assert.ok(Math.abs((result.maxDrawdown ?? 0) + 10) < 1e-8);
+  assert.equal(result.metrics.length, 2);
+});
+
+test("smart alerts report threshold evidence and disclosure age from month end", () => {
+  const alerts = portfolioAlerts({
+    funds: [{ id: "a", name: "Alpha", allocation: 60, holdingsCount: 2 }, { id: "b", name: "Beta", allocation: 40, holdingsCount: 1 }],
+    stocks: [{ name: "Share X", exposure: 12, affected: ["Alpha"] }],
+    sectors: [{ sector: "Banks", exposure: 28, affected: ["Alpha", "Beta"] }],
+    overlaps: [{ a: "a", b: "b", percent: 70 }], month: "2026-10", now: new Date("2026-12-08T00:00:00Z"),
+  });
+  assert.ok(alerts.some(a => a.title.includes("Share X") && a.figure === "12.0%"));
+  assert.ok(alerts.some(a => a.title.includes("Sector concentration")));
+  assert.ok(alerts.some(a => a.title.includes("Limited diversification")));
+  assert.ok(!alerts.some(a => a.title.includes("stale")));
+  assert.ok(alerts.every(a => a.investigate && a.reportMonth === "2026-10"));
+  const stale = portfolioAlerts({ funds: [], stocks: [], sectors: [], overlaps: [], month: "2026-10", now: new Date("2027-01-15T00:00:00Z") });
+  assert.ok(stale.some(a => a.title.includes("stale") && a.severity === "high"));
 });
 
 test("holdings are looked for once a day in the first half of the month", () => {
