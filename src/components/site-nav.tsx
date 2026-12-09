@@ -31,9 +31,6 @@ export function SiteNav() {
     }
   }, []);
 
-  // The design previews bring their own header.
-  if (path.startsWith("/concepts")) return null;
-
   return (
     <header className={`sticky top-0 z-40 border-b backdrop-blur-md ${onBand ? "border-onband/10 bg-band text-onband" : "border-line bg-canvas/85 text-ink"}`}>
       <nav className="mx-auto flex h-[var(--nav)] max-w-7xl flex-wrap content-center items-center justify-between gap-x-5 gap-y-1 px-5 md:px-8">

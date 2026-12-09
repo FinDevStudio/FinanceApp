@@ -33,7 +33,7 @@ export default async function Gold() {
           )}
           <section className="panel p-6">
             <h2 className="mb-4 text-2xl font-bold">24 karat over time</h2>
-            <PriceChart points={readings.map((r) => ({ date: r.captured_at, value: r.price_24k }))} label="24K per gram" color="#c88400" />
+            <PriceChart points={readings.map((r) => ({ date: r.captured_at, value: r.price_24k }))} label="24K per gram" color="#c4861a" />
           </section>
           <Link href="/gold-funds" className="btn-primary">See gold funds and ETFs</Link>
         </div>

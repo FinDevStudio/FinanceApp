@@ -63,7 +63,7 @@ export default function Alerts() {
                     </div>
                     <div className="flex gap-4 text-sm font-semibold">
                       <button onClick={() => change("toggle", r)} className="text-brand">{r.active ? "Pause" : "Resume"}</button>
-                      <button onClick={() => change("delete", r)} className="text-magenta">Delete</button>
+                      <button onClick={() => change("delete", r)} className="text-ember">Delete</button>
                     </div>
                   </li>
                 ))}

@@ -1,6 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { fetchHistory } from "@/lib/jobs/sources";
-import type { Series } from "../_lib/data";
+import type { Series } from "@/lib/landing-data";
 
 /** 20 well-known Direct Growth funds, by AMFI scheme code. A fixed list, not a ranking or advice. */
 const FUNDS: [code: number, name: string][] = [

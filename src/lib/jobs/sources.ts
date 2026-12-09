@@ -128,7 +128,8 @@ export function parseNseCategories(payload:unknown):NonNullable<ExchangeIpo["sub
 /** Enrich public NSE listing rows through its issue detail endpoint. Failures
  * are isolated per symbol and sparse details never replace listing data. */
 export async function enrichNseIpos(items:ExchangeIpo[], options:{delayMs?:number; request?:(url:string,headers:Record<string,string>)=>Promise<unknown>; sessionCookies?:string}={}):Promise<{items:ExchangeIpo[];attempted:number;successful:number;failed:string[]}> {
-  const symbols=[...new Set(items.filter(x=>x.exchange==="NSE"&&x.symbol).map(x=>x.symbol!))];
+  const liveFrom=new Date(Date.now()-3*86_400_000).toISOString().slice(0,10);
+  const symbols=[...new Set(items.filter(x=>x.exchange==="NSE"&&x.symbol&&(!(x.endDate??x.startDate)||(x.endDate??x.startDate)!>=liveFrom)).map(x=>x.symbol!))];
   const delay=Math.max(300,Math.min(500,options.delayMs??Number(process.env.NSE_IPO_DETAIL_DELAY_MS||350)));
   const headers:Record<string,string>={"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36","accept":"application/json, text/plain, */*","accept-language":"en-US,en;q=0.9","referer":NSE_REFERER,"origin":NSE_HOME};
   let home:Response|null=null;
@@ -140,12 +141,13 @@ export async function enrichNseIpos(items:ExchangeIpo[], options:{delayMs?:numbe
   if(cookies)headers.cookie=cookies;
   const failed:string[]=[];let successful=0;
   const details=new Map<string,unknown>();
-  for(let i=0;i<symbols.length;i++){
-    const symbol=symbols[i]!;
+  const one=async(symbol:string)=>{
     try {const url=`${NSE_HOME}/api/ipo-detail?symbol=${encodeURIComponent(symbol)}`;const payload=options.request?await options.request(url,headers):await (await exchangeFetch(url,headers)).json();if(!payload||typeof payload!=="object")throw new Error("unexpected detail response");details.set(symbol,payload);successful++;}
     catch(error){failed.push(`${symbol}: ${error instanceof Error?error.message:"request failed"}`);}
-    if(i<symbols.length-1)await new Promise(resolve=>setTimeout(resolve,delay));
-  }
+  };
+  const lanes=options.request?1:3;
+  let cursor=0;
+  await Promise.all(Array.from({length:lanes},async()=>{while(cursor<symbols.length){const symbol=symbols[cursor++]!;await one(symbol);await new Promise(resolve=>setTimeout(resolve,delay));}}));
   const enriched=items.map(item=>{const payload=item.symbol?details.get(item.symbol):null;if(!payload)return item;
     const lot=num(nestedValue(payload,["lotSize","minimumBidQuantity","minBidQuantity","marketLot","bidLotSize","minimumLotSize"]))??num(titledValue(payload,/market\s*lot|bid\s*lot|lot\s*size|minimum\s*(?:bid\s*)?(?:order\s*)?quantity/i));
     const allotment=exchangeDate(nestedValue(payload,["allotmentDate","basisOfAllotmentDate","basisDate"]))??exchangeDate(titledValue(payload,/allotment|basis of allotment/i));
@@ -162,8 +164,8 @@ export async function enrichNseIpos(items:ExchangeIpo[], options:{delayMs?:numbe
 export function normalizeExchangeRow(r:Record<string,unknown>, exchange:"NSE"|"BSE", index=0):ExchangeIpo|null {
   const name=text(val(r,"companyName","issuerName","name","company","securityName","issueName"));
   if(!name)return null;
-  const start=exchangeDate(val(r,"issueStartDate","biddingStartDate","openDate","startDate","issueOpenDate"));
-  const end=exchangeDate(val(r,"issueEndDate","biddingEndDate","closeDate","endDate","issueCloseDate"));
+  const start=exchangeDate(val(r,"issueStartDate","biddingStartDate","openDate","startDate","issueOpenDate","ipoStartDate"));
+  const end=exchangeDate(val(r,"issueEndDate","biddingEndDate","closeDate","endDate","issueCloseDate","ipoEndDate"));
   const listing=exchangeDate(val(r,"listingDate","expectedListingDate","proposedListingDate"));
   const symbol=text(val(r,"symbol","nseSymbol","issueSymbol","tradingSymbol"));
   const isin=text(val(r,"isin","ISIN"));
@@ -196,10 +198,11 @@ export async function fetchNseIpos() {
   const home=await exchangeFetch(NSE_REFERER,{...headers,accept:"text/html,application/xhtml+xml"});
   const cookies=home.headers.getSetCookie?.().map(c=>c.split(";",1)[0]).join("; ") ?? "";
   const apiHeaders={...headers,...(cookies?{cookie:cookies}:{})};
-  const urls=[`${NSE_HOME}/api/all-upcoming-issues`,`${NSE_HOME}/api/ipo-current-issue`];
+  const urls=[`${NSE_HOME}/api/all-upcoming-issues?category=ipo`,`${NSE_HOME}/api/ipo-current-issue`,`${NSE_HOME}/api/public-past-issues?index=equities`];
+  const recentCutoff=new Date(Date.now()-120*86_400_000).toISOString().slice(0,10);
   const found:ExchangeIpo[]=[];
   const outcomes=await Promise.allSettled(urls.map(async(url)=>{const response=await exchangeFetch(url,apiHeaders);return recordArray(await response.json());}));
-  for(const outcome of outcomes){if(outcome.status==="fulfilled")found.push(...outcome.value.map((r,i)=>normalizeExchangeRow(r,"NSE",i)).filter((x):x is ExchangeIpo=>!!x));}
+  for(const [n,outcome] of outcomes.entries()){if(outcome.status==="fulfilled"){const rows=outcome.value.map((r,i)=>normalizeExchangeRow(r,"NSE",i)).filter((x):x is ExchangeIpo=>!!x);found.push(...(n===2?rows.filter(x=>x.endDate&&x.endDate>=recentCutoff):rows));}}
   if(!found.length&&outcomes.every(x=>x.status==="rejected")){throw new Error(`NSE IPO feeds failed: ${outcomes.map(x=>x.status==="rejected"?String(x.reason):"").join("; ")}`);}
   if(!found.length)throw new Error("NSE IPO feeds returned no recognizable issue records");
   if(cookies)nseSessionCookies.set(found,cookies);

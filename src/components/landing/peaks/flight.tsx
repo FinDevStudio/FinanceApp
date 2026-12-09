@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
-import type { Series } from "../_lib/data";
-import { clamp, ease, lerp, progressOf, range, reducedMotion, useFrame } from "../_lib/motion";
+import type { Series } from "@/lib/landing-data";
+import { clamp, ease, lerp, progressOf, range, reducedMotion, useFrame } from "./motion";
 import s from "./peaks.module.css";
 
 const GAP = 1.05;
@@ -37,6 +37,7 @@ export function Flight({ series, selected, onSelect }: { series: Series[]; selec
     if (!el || !box) return;
     const bounds = box.getBoundingClientRect();
     if (bounds.bottom < 0) return;
+    const night = document.documentElement.dataset.theme === "dark";
     const st = state.current, still = reducedMotion();
     if (!st.born) st.born = time;
     const ratio = Math.min(devicePixelRatio, 2);
@@ -112,8 +113,11 @@ export function Flight({ series, selected, onSelect }: { series: Series[]; selec
       ctx.closePath();
       const top = Math.min(...ys);
       const fill = ctx.createLinearGradient(0, top, 0, top + focal / depth);
-      fill.addColorStop(0, `rgb(${lerp(20, 78, haze) + lit * 190}, ${lerp(48, 116, haze) + lit * 60}, ${lerp(205, 240, haze) - lit * 160})`);
-      fill.addColorStop(0.75, `rgb(${lerp(8, 56, haze)}, ${lerp(18, 90, haze)}, ${lerp(96, 214, haze)})`);
+      // By day the ridges are graphite and hazy in the distance. At night they are nearly black against a glowing horizon.
+      const [r0, g0, b0, r1, g1, b1] = night ? [22, 28, 34, 58, 70, 82] : [43, 54, 64, 120, 136, 150];
+      const [r2, g2, b2, r3, g3, b3] = night ? [8, 10, 13, 34, 42, 52] : [27, 33, 40, 96, 110, 124];
+      fill.addColorStop(0, `rgb(${lerp(r0, r1, haze) + lit * 190}, ${lerp(g0, g1, haze) + lit * 60}, ${lerp(b0, b1, haze) - lit * 160})`);
+      fill.addColorStop(0.75, `rgb(${lerp(r2, r3, haze)}, ${lerp(g2, g3, haze)}, ${lerp(b2, b3, haze)})`);
       ctx.globalAlpha = fade;
       ctx.fillStyle = fill;
       ctx.fill();
@@ -123,13 +127,13 @@ export function Flight({ series, selected, onSelect }: { series: Series[]; selec
       for (let n = 1; n < xs.length; n++) ctx.lineTo(xs[n], ys[n]);
       ctx.lineJoin = "round";
       ctx.lineWidth = Math.max(0.8, 5.5 / depth) + lit * 2.5;
-      ctx.strokeStyle = lit > 0.05 ? `rgba(255, ${lerp(255, 190, lit)}, ${lerp(255, 60, lit)}, ${fade})` : `rgba(255,255,255,${fade * lerp(0.92, 0.3, haze)})`;
+      ctx.strokeStyle = lit > 0.05 ? `rgba(255, ${lerp(255, 166, lit)}, ${lerp(255, 58, lit)}, ${fade})` : `rgba(255,255,255,${fade * lerp(0.92, 0.3, haze)})`;
       ctx.stroke();
       // Today's price: a lamp at the right end of the ridge.
       const end = xs.length - 1 - SLOPE;
       ctx.beginPath();
       ctx.arc(xs[end], ys[end], Math.max(1.4, 14 / depth) * (1 + lit), 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255, 190, 60, ${fade * lerp(1, 0.25, haze)})`;
+      ctx.fillStyle = `rgba(240, 166, 58, ${fade * lerp(1, 0.25, haze)})`;
       ctx.fill();
     }
 
@@ -153,11 +157,11 @@ export function Flight({ series, selected, onSelect }: { series: Series[]; selec
       while (placed.some((b) => Math.abs(b.top - top) < 25 && left < b.left + b.width + 4 && b.left < left + width + 4)) top -= 25;
       placed.push({ left, top, width });
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = "#fff8ea";
+      ctx.fillStyle = "#f4f5f6";
       ctx.beginPath();
       ctx.roundRect(left, top, width, 22, 11);
       ctx.fill();
-      ctx.fillStyle = "#08155f";
+      ctx.fillStyle = "#1b2128";
       ctx.fillText(text, left + 9, top + 12);
       ctx.globalAlpha = 1;
     }

@@ -34,7 +34,7 @@ export function IpoCard({ ipo }: { ipo: Ipo }) {
         <h3 className="text-xl font-bold leading-tight">{ipo.name}</h3>
         <span className="shrink-0 rounded-full bg-canvas px-2.5 py-1 text-xs font-semibold text-muted">{ipo.kind}</span>
       </div>
-      <p className={`mt-2 w-fit rounded-full px-3 py-1 text-sm font-semibold ${open ? "bg-marigold text-night" : "bg-canvas text-ink"}`}>{deadline(ipo)}</p>
+      <p className={`mt-2 w-fit rounded-full px-3 py-1 text-sm font-semibold ${open ? "bg-sun text-night" : "bg-canvas text-ink"}`}>{deadline(ipo)}</p>
       {(ipo.ipoguru_sector || ipo.ipoguru_industry) && <p className="mt-2 text-xs text-muted">{[ipo.ipoguru_sector, ipo.ipoguru_industry].filter(Boolean).join(" · ")}</p>}
 
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
@@ -66,7 +66,7 @@ export function IpoCard({ ipo }: { ipo: Ipo }) {
       </div>}
 
       {gmp != null && (
-        <div className="mt-4 rounded-xl border border-dashed border-magenta bg-magenta/10 p-3">
+        <div className="mt-4 rounded-xl border border-dashed border-ember bg-ember/10 p-3">
           <p className="text-xs font-semibold">Indicative GMP {gmp >= 0 ? "+" : ""}{money(gmp, 0)}{ipo.gmp_percentage != null ? ` (${Number(ipo.gmp_percentage).toFixed(2)}%)` : ""}</p>
           {ipo.gmp_updated_at && <p className="mt-1 text-xs">Updated {indiaTime(ipo.gmp_updated_at)}</p>}
           {/* <a href="https://www.ipoguru.in" target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-[11px] font-semibold text-brand"></a> */}

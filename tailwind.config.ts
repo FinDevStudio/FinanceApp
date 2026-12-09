@@ -1,7 +1,6 @@
 import type { Config } from "tailwindcss";
 
-// Palette taken from Indian banknotes: ₹100 lavender, ₹50 cyan, ₹200 marigold,
-// ₹2000 magenta and ₹20 lime, on a deep indigo ink.
+// Palette from the mountain landing page: deep blue, sun yellow and cream paper.
 const themed = (name: string) => `rgb(var(--${name}) / <alpha-value>)`;
 
 const config: Config = {
@@ -18,22 +17,22 @@ const config: Config = {
         brand: themed("brand"),
         band: themed("band"),
         onband: themed("onband"),
-        story: themed("story"),
-        onstory: themed("onstory"),
         gold: themed("gold"),
+        up: themed("up"),
+        down: themed("down"),
         // These stay the same in both themes.
-        night: "#140f38",
-        lavender: "#b7a6ff",
-        cyan: "#3dccf0",
-        marigold: "#ffb627",
-        magenta: "#f0529c",
-        lime: "#c3e45b",
+        night: "#1b2128",
+        blue: "#2b3640",
+        sun: "#f0a63a",
+        sky: "#8fa3b5",
+        ember: "#e8892b",
+        mint: "#2fc99a",
       },
       fontFamily: {
-        display: ["var(--font-display)", "sans-serif"],
-        sans: ["var(--font-body)", "sans-serif"],
+        display: ["var(--font-archivo)", "sans-serif"],
+        sans: ["var(--font-archivo)", "sans-serif"],
       },
-      boxShadow: { card: "0 18px 40px -28px rgba(10, 6, 40, .35)" },
+      boxShadow: { card: "0 22px 44px -30px rgba(27, 33, 40, .4)" },
     },
   },
   plugins: [],

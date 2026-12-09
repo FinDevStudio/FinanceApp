@@ -8,10 +8,14 @@ export const ease = (t: number) => { const x = clamp(t); return x * x * (3 - 2 *
 export const range = (p: number, a: number, b: number) => clamp((p - a) / (b - a));
 export const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Progress through a tall section whose content is pinned: 0 at its start, 1 at its end. */
+/** Height of the site header that stays pinned above the landing sections. */
+export const headerHeight = () => document.querySelector("header")?.getBoundingClientRect().height ?? 0;
+
+/** Progress through a tall section whose content is pinned below the header: 0 at its start, 1 at its end. */
 export function progressOf(el: HTMLElement) {
   const box = el.getBoundingClientRect();
-  return clamp(-box.top / Math.max(1, box.height - window.innerHeight));
+  const top = headerHeight();
+  return clamp((top - box.top) / Math.max(1, box.height - (window.innerHeight - top)));
 }
 
 /** Calls `fn` on every animation frame. `dt` is seconds since the last frame. */

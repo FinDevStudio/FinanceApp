@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getFiveYears } from "../funds";
+import { getFiveYears } from "@/lib/peak-funds";
 
 export async function GET(request: NextRequest) {
   const history = await getFiveYears(request.nextUrl.searchParams.get("code") ?? "");

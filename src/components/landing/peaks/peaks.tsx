@@ -2,9 +2,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { day, money } from "@/lib/format";
-import type { ConceptData, Series } from "../_lib/data";
-import { ease, progressOf, reducedMotion, useFrame, useReveal } from "../_lib/motion";
-import { Switcher } from "../_lib/switcher";
+import type { LandingData, Series } from "@/lib/landing-data";
+import { ease, progressOf, reducedMotion, useFrame, useReveal } from "./motion";
 import { Flight } from "./flight";
 import s from "./peaks.module.css";
 
@@ -19,6 +18,7 @@ function Replay({ name, item }: { name: string; item: History }) {
   const x = (i: number) => (i / (item.values.length - 1)) * W;
   const [target, setTarget] = useState<number | null>(null);
   const [upto, setUpto] = useState(0);
+  const [look, setLook] = useState<number | null>(null);
   const run = useRef(0);
   const root = useRef<HTMLDivElement>(null);
 
@@ -54,6 +54,8 @@ function Replay({ name, item }: { name: string; item: History }) {
     draw(3200);
   }
 
+  const ticks = Array.from({ length: 5 }, (_, i) => lo + ((hi - lo) * i) / 4);
+  const years = Array.from({ length: 6 }, (_, i) => Math.round((i / 5) * last));
   const path = item.values.slice(0, upto + 1).map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join("");
 
   return (
@@ -65,12 +67,26 @@ function Replay({ name, item }: { name: string; item: History }) {
             const box = e.currentTarget.getBoundingClientRect();
             const at = ((e.clientY - box.top) / box.height) * H;
             replay(lo + ((H - PAD - at) / (H - PAD * 2)) * (hi - lo));
-          }}>
+          }}
+          onPointerMove={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            setLook(Math.max(0, Math.min(last, Math.round(((e.clientX - box.left) / box.width) * last))));
+          }}
+          onPointerLeave={() => setLook(null)}>
+          {ticks.map((v) => <line key={v} x1="0" x2={W} y1={y(v)} y2={y(v)} className={s.grid} vectorEffect="non-scaling-stroke" />)}
           <path d={`${path}L${x(upto)} ${H}L0 ${H}Z`} className={s.area} />
           <path d={path} className={s.stroke} vectorEffect="non-scaling-stroke" />
           {target !== null && <line x1="0" x2={W} y1={y(target)} y2={y(target)} className={s.target} vectorEffect="non-scaling-stroke" />}
+          {look !== null && look <= upto && <line x1={x(look)} x2={x(look)} y1="0" y2={H} className={s.guide} vectorEffect="non-scaling-stroke" />}
         </svg>
+        {ticks.map((v) => <span key={v} className={s.yTick} style={{ top: `${(y(v) / H) * 100}%` }}>{money(v, 0)}</span>)}
+        {years.map((i) => <span key={i} className={s.xTick} style={{ left: `${(x(i) / W) * 100}%` }}>{new Date(`${item.dates[i]}T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "2-digit", timeZone: "UTC" })}</span>)}
         <span className={s.head} style={{ left: `${(x(upto) / W) * 100}%`, top: `${(y(item.values[upto]) / H) * 100}%` }} />
+        {look !== null && look <= upto && (
+          <span className={s.read} style={{ left: `${(x(look) / W) * 100}%`, top: `${(y(item.values[look]) / H) * 100}%`, transform: `translate(${look > last * 0.7 ? "-108%" : "12%"}, -120%)` }}>
+            <strong>{money(item.values[look])}</strong>{day(item.dates[look])}
+          </span>
+        )}
         {crossed && (
           <span key={target} className={s.flag} style={{ left: `${(x(hit) / W) * 100}%`, top: `${(y(item.values[hit]) / H) * 100}%` }} />
         )}
@@ -106,7 +122,7 @@ function Picker({ funds }: { funds: Series[] }) {
     setShown(code);
     if (loaded[code] && loaded[code] !== "failed") return;
     setLoaded(({ [code]: _, ...rest }) => rest);
-    const result: History | "failed" = await fetch(`/concepts/peaks/history?code=${code}`)
+    const result: History | "failed" = await fetch(`/api/fund-history?code=${code}`)
       .then((r) => (r.ok ? r.json() : "failed"))
       .catch(() => "failed");
     setLoaded((all) => ({ ...all, [code]: result }));
@@ -134,7 +150,7 @@ function Picker({ funds }: { funds: Series[] }) {
   );
 }
 
-function GoldBoard({ gold }: { gold: NonNullable<ConceptData["gold"]> }) {
+function GoldBoard({ gold }: { gold: NonNullable<LandingData["gold"]> }) {
   const [karat, setKarat] = useState<22 | 24>(24);
   const text = money(karat === 24 ? gold.price24 : gold.price22);
   return (
@@ -190,22 +206,12 @@ function Trail() {
   );
 }
 
-export function Peaks({ data, funds }: { data: ConceptData; funds: Series[] }) {
+export function Peaks({ data, funds, children }: { data: LandingData; funds: Series[]; children?: React.ReactNode }) {
   const [selected, setSelected] = useState<number | null>(null);
   const ref = useReveal<HTMLElement>();
 
   return (
     <main ref={ref} className={s.page}>
-      <header className={s.top}>
-        <Link href="/concepts" className={s.brand}>fundscope</Link>
-        <div>
-          <Link href="/funds">Funds</Link>
-          <Link href="/gold">Gold</Link>
-          <Link href="/ipo">IPOs</Link>
-          <Link href="/login" className={s.signin}>Sign in</Link>
-        </div>
-      </header>
-
       {funds.length ? (
         <Flight series={funds} selected={selected} onSelect={setSelected} />
       ) : (
@@ -233,6 +239,8 @@ export function Peaks({ data, funds }: { data: ConceptData; funds: Series[] }) {
 
       <Trail />
 
+      {children}
+
       <section className={s.dawn}>
         <div className={s.sun} />
         <div data-reveal>
@@ -242,7 +250,6 @@ export function Peaks({ data, funds }: { data: ConceptData; funds: Series[] }) {
         </div>
       </section>
 
-      <Switcher current="peaks" />
     </main>
   );
 }

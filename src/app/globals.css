@@ -4,36 +4,45 @@
 
 :root {
   --nav: 6.75rem;
-  --canvas: 244 242 255; --surface: 255 255 255; --line: 226 222 245; --ink: 26 20 70; --muted: 98 93 134; --brand: 75 50 214;
-  --band: 214 204 255; --onband: 26 20 70; --story: 255 182 39; --onstory: 26 20 70; --gold: 138 86 0;
+  --canvas: 244 245 246; --surface: 255 255 255; --line: 218 222 227; --ink: 27 33 40; --muted: 91 103 115; --brand: 43 54 64;
+  --band: 43 54 64; --onband: 244 245 246; --gold: 150 92 8; --up: 12 128 88; --down: 200 62 16;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --canvas: 11 8 30; --surface: 24 19 54; --line: 52 45 98; --ink: 238 235 255; --muted: 166 159 205; --brand: 167 148 255;
-  --band: 20 15 56; --onband: 255 255 255; --story: 40 28 8; --onstory: 255 196 77; --gold: 255 182 39;
+  --canvas: 13 17 21; --surface: 23 29 35; --line: 45 55 66; --ink: 238 241 243; --muted: 150 162 174; --brand: 243 176 76;
+  --band: 27 36 44; --onband: 238 241 243; --gold: 243 176 76; --up: 61 217 160; --down: 255 130 90;
   color-scheme: dark;
 }
 @media (min-width: 768px) { :root { --nav: 4rem; } }
 
-body { background: rgb(var(--canvas)); color: rgb(var(--ink)); font-family: var(--font-body), sans-serif; -webkit-font-smoothing: antialiased; }
+body { background: rgb(var(--canvas)); color: rgb(var(--ink)); font-family: var(--font-archivo), sans-serif; -webkit-font-smoothing: antialiased; }
 
 @layer base {
-  h1, h2, h3 { font-family: var(--font-display), sans-serif; letter-spacing: -0.025em; }
-  :focus-visible { outline: 3px solid #f0529c; outline-offset: 2px; }
+  h1, h2, h3 { font-family: var(--font-archivo), sans-serif; font-weight: 850; letter-spacing: -0.02em; }
+  h1, h2 { font-stretch: 108%; }
+  :focus-visible { outline: 3px solid #f0a63a; outline-offset: 2px; }
   input[type="range"] { accent-color: rgb(var(--brand)); }
 }
 
 @layer components {
-  .panel { @apply rounded-2xl border border-line bg-surface shadow-card; }
-  .field { @apply w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-sm outline-none focus:border-brand; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold transition-colors disabled:opacity-40; }
-  .btn-primary { @apply btn bg-brand text-canvas hover:bg-ink; }
+  .panel { @apply rounded-3xl border border-line bg-surface shadow-card; }
+  .field { @apply w-full rounded-xl border-2 border-line bg-surface px-3.5 py-3 text-sm outline-none transition-colors focus:border-brand; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-bold transition-[transform,background-color,color] duration-200 hover:-translate-y-0.5 disabled:opacity-40 disabled:hover:translate-y-0; }
+  .btn-primary { @apply btn bg-ink text-canvas hover:bg-brand hover:text-white; }
+  .btn-sun { @apply btn bg-sun text-night hover:bg-white; }
+  .chip { @apply rounded-full border-2 border-ink px-4 py-2 text-sm font-bold transition-colors; }
+  .chip[aria-pressed="true"], .chip-on { @apply bg-ink text-canvas; }
 }
+
+/* Title bands: the sky of the landing page. */
+.band-sky { background: linear-gradient(#1b2128, #2b3640 62%, #4a5866); }
+:root[data-theme="dark"] .band-sky { background: linear-gradient(#0a0d10, #1b242c 62%, #2d3a46); }
 
 /* Charts take their lines and labels from the theme. */
 .recharts-cartesian-grid line, .recharts-cartesian-axis-line { stroke: rgb(var(--line)); }
 .recharts-cartesian-axis-tick-value { fill: rgb(var(--muted)); }
 .recharts-default-tooltip { background: rgb(var(--surface)) !important; border-color: rgb(var(--line)) !important; border-radius: 12px; }
+.recharts-legend-item-text { color: rgb(var(--ink)) !important; }
 
 /* While the theme changes, the new one is uncovered by spreading ink (see ink-spread.ts). */
 .ink-turn::view-transition-old(root), .ink-turn::view-transition-new(root) { animation: none; mix-blend-mode: normal; }

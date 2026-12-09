@@ -17,7 +17,7 @@ export default async function GoldFunds() {
 
   return (
     <PageShell title="Gold funds and ETFs" intro="Buy gold through the market instead of a shop. Each one has the same price history and email alerts as any other fund.">
-      {error && <p role="alert" className="mb-4 rounded-xl bg-marigold p-4 text-sm font-medium">Fund data is not available. Check the database connection.</p>}
+      {error && <p role="alert" className="mb-4 rounded-xl bg-sun p-4 text-sm font-medium">Fund data is not available. Check the database connection.</p>}
       <GoldFundList funds={funds} />
     </PageShell>
   );

@@ -7,7 +7,7 @@ export type Point = { date: string; value: number };
 
 const RANGES = [["1M", 31], ["6M", 183], ["1Y", 366], ["3Y", 1096], ["5Y", 1827], ["All", 0]] as const;
 
-export function PriceChart({ points, label, color = "#7a5cf0" }: { points: Point[]; label: string; color?: string }) {
+export function PriceChart({ points, label, color = "#2b3640" }: { points: Point[]; label: string; color?: string }) {
   const [range, setRange] = useState<(typeof RANGES)[number][0]>("1Y");
   const shown = useMemo(() => {
     const days = RANGES.find(([name]) => name === range)![1];
@@ -28,7 +28,7 @@ export function PriceChart({ points, label, color = "#7a5cf0" }: { points: Point
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">
-          <strong className={change >= 0 ? "text-brand" : "text-magenta"}>{change >= 0 ? "+" : ""}{change.toFixed(2)}%</strong>{" "}
+          <strong className={change >= 0 ? "text-brand" : "text-ember"}>{change >= 0 ? "+" : ""}{change.toFixed(2)}%</strong>{" "}
           {full && covered < full * 0.9 ? `since ${day(shown[0].date)}` : `from ${day(shown[0].date)} to ${day(shown[shown.length - 1].date)}`}
         </p>
         <div role="group" aria-label="Time range" className="flex gap-1">

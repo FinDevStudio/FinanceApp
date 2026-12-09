@@ -79,7 +79,7 @@ export default function IpoAdmin() {
                   <span className="min-w-0 truncate">{row.name}</span>
                   <span className="flex shrink-0 gap-3 font-semibold">
                     <button className="text-brand" onClick={() => { setForm(Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v == null ? "" : String(v)]))); setMessage(""); }}>Edit</button>
-                    <button className="text-magenta" onClick={() => remove(String(row.id), String(row.name))}>Delete</button>
+                    <button className="text-ember" onClick={() => remove(String(row.id), String(row.name))}>Delete</button>
                   </span>
                 </li>
               ))}
