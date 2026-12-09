@@ -3,6 +3,7 @@ import { IpoCard } from "@/components/ipo-card";
 import { AlertStory } from "@/components/landing/alert-story";
 import { FundField } from "@/components/landing/fund-field";
 import { GoldBand } from "@/components/landing/gold-band";
+import { FinancialNews } from "@/components/landing/financial-news";
 import { stage } from "@/lib/core/ipo";
 import { getFundStats } from "@/lib/fund-stats";
 import { getGold, getIpos } from "@/lib/market";
@@ -24,6 +25,7 @@ export default async function Home() {
       )}
       <AlertStory />
       <GoldBand price24={gold.latest?.price_24k ?? null} price22={gold.latest?.price_22k ?? null} />
+      <FinancialNews />
       <section className="bg-canvas">
         <div className="mx-auto max-w-7xl px-5 py-24 md:px-8">
           <h2 className="text-4xl font-bold md:text-6xl">IPOs worth a date in your calendar</h2>

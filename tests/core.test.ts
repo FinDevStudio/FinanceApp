@@ -12,6 +12,7 @@ import { calculateXirr, classifyCasTransaction, holdingReturns, matchAmfiScheme,
 import { CasPdfError, extractCasPdf } from "../src/lib/cas/pdf.ts";
 import { enrichNseIpos, normalizeExchangeRow, parseNseCategories } from "../src/lib/jobs/sources.ts";
 import { matchGmp, parseGmpPayload } from "../src/lib/jobs/gmp.ts";
+import { normalizeGNewsArticles } from "../src/lib/news-normalize.ts";
 
 function textPdf(text: string) {
   const body = `BT /F1 12 Tf 72 720 Td (${text.replace(/[()\\]/g, "\\$&")}) Tj ET`;
@@ -363,4 +364,24 @@ test("a company with Future in its name is a share, not a futures contract", () 
   assert.equal(type("QUADRANT FUTURE TEK LIMITED"), "Equity");
   assert.equal(type("Reliance Industries Limited November 2026 Future"), "Derivative");
   assert.equal(type("Bharti Airtel Ltd.", "Index / Stock Futures"), "Derivative");
+});
+
+test("GNews articles are validated, relevant, deduplicated, newest first and capped at ten", () => {
+  const base = { source: { name: "Example" }, description: "Market update", image: "https://img.example/a.jpg" };
+  const rows = [
+    { ...base, id: 1, publishedAt: "2026-12-09T10:00:00Z", title: "RBI policy moves markets", url: "https://news.example/a" },
+    { ...base, id: 2, publishedAt: "2026-12-09T09:59:00Z", title: "RBI policy moves markets!", url: "https://news.example/b" },
+    { ...base, id: 3, publishedAt: "2026-12-09T09:58:00Z", title: "Local weather forecast", url: "https://news.example/c", description: "A local forecast." },
+    { ...base, id: 4, publishedAt: "2026-12-09T09:57:00Z", title: "NSE company earnings", url: "javascript:alert(1)" },
+    ...Array.from({ length: 9 }, (_, index) => ({ ...base, id: 10 + index, publishedAt: `2026-12-09T09:${String(50 + index).padStart(2, "0")}:00Z`, title: `India financial market update ${index}`, url: `https://news.example/${10 + index}` })),
+  ];
+  const articles = normalizeGNewsArticles({ totalArticles: rows.length, articles: rows });
+  const malformed = normalizeGNewsArticles({ articles: [{ title: "Nifty rises", url: "https://news.example/x", publishedAt: "bad date", source: { name: "Example" } }] });
+  assert.equal(articles.length, 10);
+  assert.equal(articles[0].headline, "RBI policy moves markets");
+  assert.equal(articles.some(article => article.headline.includes("weather")), false);
+  assert.equal(articles.some(article => article.url.startsWith("javascript:")), false);
+  assert.equal(articles.filter(article => article.headline.startsWith("RBI policy")).length, 1);
+  assert.equal(articles[0].category, "India markets");
+  assert.equal(malformed.length, 0);
 });
