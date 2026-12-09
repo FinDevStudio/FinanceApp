@@ -4,12 +4,14 @@ import { test } from "node:test";
 import { judge, type AlertRule } from "../src/lib/core/alerts.ts";
 import { isGoldScheme, parseNavAll } from "../src/lib/core/amfi.ts";
 import { goldPerGram } from "../src/lib/core/gold.ts";
-import { fromApi, indiaToday, priceBand, stage } from "../src/lib/core/ipo.ts";
+import { canonicalIpoKey, fromApi, indiaToday, priceBand, stage } from "../src/lib/core/ipo.ts";
 import { holdingsDue, isDue, latestSlot, SCHEDULE } from "../src/lib/core/schedule.ts";
 import { analyzePortfolio, analyzeWeightedPortfolio, overlap } from "../src/lib/core/overlap.ts";
 import { historicalPortfolio, portfolioAlerts, simulateInvestments } from "../src/lib/core/portfolio-lab.ts";
 import { calculateXirr, classifyCasTransaction, holdingReturns, matchAmfiScheme, normalizeCasTransaction, reconcileUnits } from "../src/lib/core/cas.ts";
 import { CasPdfError, extractCasPdf } from "../src/lib/cas/pdf.ts";
+import { enrichNseIpos, normalizeExchangeRow, parseNseCategories } from "../src/lib/jobs/sources.ts";
+import { matchGmp, parseGmpPayload } from "../src/lib/jobs/gmp.ts";
 
 function textPdf(text: string) {
   const body = `BT /F1 12 Tf 72 720 Td (${text.replace(/[()\\]/g, "\\$&")}) Tj ET`;
@@ -156,7 +158,76 @@ test("works out IPO stage by the Indian date", () => {
   assert.equal(stage(ipo, "2026-12-07"), "upcoming");
   assert.equal(stage(ipo, "2026-12-10"), "open");
   assert.equal(stage(ipo, "2026-12-11"), "closed");
-  assert.equal(stage(ipo, "2026-12-15"), "listed");
+  assert.equal(stage(ipo, "2026-12-15"), "awaiting_listing"); // expected date is not confirmation
+  assert.equal(stage({...ipo,listing_confirmed_at:"2026-12-15T05:00:00Z"}, "2026-12-15"), "recently_listed");
+  assert.equal(stage({...ipo,listing_confirmed_at:"2026-10-01T05:00:00Z"}, "2026-12-01"), "historical");
+  assert.equal(stage({...ipo,issue_status:"cancelled"}, "2026-12-08"), "cancelled");
+});
+
+test("canonical IPO identity prefers valid ISIN and safely falls back to name plus issue date",()=>{
+  assert.equal(canonicalIpoKey({isin:"ine123456789",name:"Test Ltd",open_date:"2026-12-01"}),"isin:INE123456789");
+  assert.equal(canonicalIpoKey({name:"  Test   & Co. Limited ",open_date:"2026-12-01"}),"issue:test co limited:2026-12-01");
+  assert.equal(canonicalIpoKey({name:"Test Ltd"}),null);
+});
+
+test("normalizes exchange IPO records without inventing unavailable figures",()=>{
+  const row=normalizeExchangeRow({companyName:"Example Industries Ltd",issueStartDate:"10-Dec-2026",issueEndDate:"12-Dec-2026",priceBand:"₹120 - ₹126",lotSize:"100",isin:"INE123456789",categoryDetails:[{category:"Retail",bidQuantity:1200,offeredQuantity:1000,subscription:1.2}]},"NSE");
+  assert.equal(row?.name,"Example Industries Ltd");
+  assert.equal(row?.startDate,"2026-12-10");
+  assert.equal(row?.priceRange,"120-126");
+  assert.equal(row?.minQty,100);
+  assert.equal(row?.issueSizeValue,null);
+  assert.equal(row?.subscriptionCategories?.[0]?.multiple,1.2);
+});
+
+test("parses NSE category multiples from demand and offered quantities, including NII subcategories",()=>{
+  const all=parseNseCategories({data:{investorCategories:[
+    {categoryName:"QIB",bidQuantity:"1200",offeredQuantity:"100"},
+    {categoryName:"sNII",bidQuantity:"400",offeredQuantity:"100"},
+    {categoryName:"bNII",bidQuantity:"600",offeredQuantity:"100"},
+    {categoryName:"RII",subscriptionMultiple:"5.5"},
+  ]}});
+  assert.equal(all.find(x=>x.category==="QIB")?.multiple,12);
+  assert.equal(all.find(x=>x.category==="NII")?.multiple,5);
+  assert.equal(all.find(x=>x.category==="RII")?.multiple,5.5);
+  assert.deepEqual(parseNseCategories({categories:[{category:"QIB",subscriptionMultiple:3}]}).map(x=>x.category),["QIB"]);
+});
+
+test("NSE detail enriches available fields, tolerates failed symbols and preserves listing data",async()=>{
+  const items=[normalizeExchangeRow({companyName:"Alpha Ltd",symbol:"ALPHA",issueStartDate:"10-Dec-2026",priceRange:"100-110"},"NSE")!,normalizeExchangeRow({companyName:"Beta Ltd",symbol:"BETA"},"NSE")!];
+  const result=await enrichNseIpos(items,{delayMs:300,request:async url=>{if(url.endsWith("BETA"))throw new Error("temporary failure");return {data:{lotSize:50,issueSchedule:[{event:"Basis of Allotment",date:"15-Dec-2026"},{event:"Listing",date:"18-Dec-2026"}],categories:[{category:"QIB",subscriptionMultiple:2.5}]}};}});
+  assert.equal(result.attempted,2);assert.equal(result.successful,1);assert.equal(result.failed.length,1);
+  assert.equal(result.items[0]?.minQty,50);assert.equal(result.items[0]?.schedule?.[0]?.date,"2026-12-15");assert.equal(result.items[0]?.listingDate,"2026-12-18");
+  assert.equal(result.items[0]?.subscriptionCategories?.[0]?.multiple,2.5);
+  assert.equal(result.items[1]?.minQty,null);
+});
+
+test("maps the live NSE ipo-detail response layout without confusing lot size or category quantities",async()=>{
+  const ipo=normalizeExchangeRow({companyName:"Gujarat Victory Forgings Limited",symbol:"GUJVICTORY",issueStartDate:"07-Dec-2026",issueEndDate:"09-Dec-2026",priceRange:"142-152"},"NSE")!;
+  const response={issueInfo:{dataList:[{title:"Bid Lot",value:"98 Equity Shares and in multiples thereof"},{title:"Minimum Order Quantity",value:"98 Equity Shares"},{title:"Tentative Date of Allotment",value:"10-Dec-2026"},{title:"Tentative Date of Listing",value:"12-Dec-2026"}]},activeCat:{dataList:[{category:"Qualified Institutional Buyers(QIBs)",noOfShareOffered:"3700000",noOfSharesBid:"2761836",noOfTotalMeant:"0.746442"},{category:"Non Institutional Investors",noOfShareOffered:"2775000",noOfSharesBid:"11064984",noOfTotalMeant:"3.98738"},{category:"Retail Individual Investors(RIIs)",noOfShareOffered:"6475000",noOfSharesBid:"7842744",noOfTotalMeant:"1.21123"}]},bidDetails:[{category:"Qualified Institutional Buyers(QIBs)",noOfSharesOffered:"3700000",noOfTime:"0.3778",noOfsharesBid:"1398068"}]};
+  const result=await enrichNseIpos([ipo],{request:async()=>response});const enriched=result.items[0]!;
+  assert.equal(enriched.minQty,98);assert.equal(enriched.schedule?.[0]?.date,"2026-12-10");assert.equal(enriched.listingDate,"2026-12-12");
+  assert.equal(enriched.subscriptionCategories?.find(x=>/QIB/.test(x.category))?.multiple,0.746442);
+  assert.equal(enriched.subscriptionCategories?.find(x=>/Non Institutional/.test(x.category))?.multiple,3.98738);
+  assert.equal(enriched.subscriptionCategories?.find(x=>/Retail/.test(x.category))?.multiple,1.21123);
+  const row=fromApi(enriched)!;assert.equal(row.min_amount,13916);assert.equal(row.sub_qib,0.746442);assert.equal(row.sub_nii,3.98738);assert.equal(row.sub_retail,1.21123);
+});
+
+test("GMP values require an unambiguous identity and preserve absent percentage",()=>{
+  const values=parseGmpPayload([{name:"Alpha Ltd",symbol:"ALPHA",gmp_amount:45,updated_at:"2026-12-09T00:00:00Z"},{name:"Beta Ltd",gmp:30,gmpPercentage:"12%"}],"test-provider");
+  assert.equal(values[0]?.percentage,null);
+  assert.equal(matchGmp({name:"Alpha Limited",symbol:"ALPHA"},values)?.amount,45);
+  assert.equal(matchGmp({name:"Beta Ltd"},[...values,{...values[1]!,source:"duplicate"}]),null);
+  assert.equal(matchGmp({name:"Unknown"},values),null);
+});
+
+test("parses IPO Guru nested GMP response",()=>{
+  const values=parseGmpPayload({success:true,count:1,data:[{name:"Example Industries Ltd",slug:"example-industries-ipo",gmp:{price:"35",percentage:"29.17%",updated_at:"2026-12-09T10:00:00Z"}}]},"IPO Guru");
+  assert.equal(values.length,1);
+  assert.equal(values[0]?.amount,35);
+  assert.equal(values[0]?.percentage,29.17);
+  assert.equal(values[0]?.updatedAt,"2026-12-09T10:00:00Z");
+  assert.equal(values[0]?.source,"IPO Guru");
 });
 
 test("the local scheduler runs on time, once, and catches up after sleep", () => {

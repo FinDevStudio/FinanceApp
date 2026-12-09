@@ -58,11 +58,13 @@ It also loads past prices for tracked funds, every half hour. This is for your o
 ## Setup (steps 1 to 3 are done)
 
 1. In the Supabase SQL editor, run `supabase/migrations/202612080001_trackers.sql`. It only adds things.
-2. Add to `.env` (see `.env.example`): `CRON_SECRET`, `SMTP_USER`, `SMTP_PASSWORD`, `ADMIN_EMAILS`,
-   and `IPOALERTS_API_KEY` if you want automatic IPOs. Restart `npm run dev`.
+2. Add to `.env` (see `.env.example`): `CRON_SECRET`, `SMTP_USER`, `SMTP_PASSWORD`, and `ADMIN_EMAILS`.
+   IPO ingestion now reads public NSE/BSE sources and does not require an `IPOALERTS_API_KEY`.
+   Set `LOCAL_SCHEDULER=on` and restart `npm run dev` if you want scheduled local updates.
 3. Check email with `npm run job -- email`. Load data: `npm run job -- nav`, then `npm run job -- gold`, then `npm run job -- backfill`.
    Backfill does 8 funds a run, so all gold funds take about 17 runs (about 8 hours once scheduled).
 4. After deploying, set `APP_URL`, edit the two placeholders in `supabase/schedule.sql` and run it. Then remove `LOCAL_SCHEDULER` from `.env`.
+   Apply database migrations with `supabase db push` before running the exchange IPO job.
 
 The `nav` job also corrects fund houses that are wrong in the saved data (for example 360 ONE shown under WhiteOak).
 

@@ -29,11 +29,17 @@ export type Ipo = {
   issue_size: string | null; info_url: string | null; source: string;
   sub_total: number | null; sub_qib: number | null; sub_nii: number | null; sub_retail: number | null; sub_updated_at: string | null;
   rumoured_premium: number | null; rumoured_updated_at: string | null;
+  gmp_amount?: number | null; gmp_percentage?: number | null; gmp_updated_at?: string | null; gmp_source?: string | null;
+  ipoguru_slug?: string | null; ipoguru_sector?: string | null; ipoguru_industry?: string | null; ipoguru_data?: Record<string, unknown> | null;
+  canonical_key?: string | null; isin?: string | null; nse_symbol?: string | null; bse_scrip_code?: string | null;
+  issue_status?: string | null; listing_confirmed_at?: string | null; listing_price?: number | null;
+  listing_open?: number | null; listing_high?: number | null; listing_low?: number | null; listing_close?: number | null;
+  latest_market_price?: number | null; latest_source_at?: string | null; source_status?: string | null;
 };
 
 export async function getIpos(): Promise<{ ipos: Ipo[]; saved: boolean }> {
   const db = await createClient();
   if (!db) return { ipos: [], saved: false };
-  const { data, error } = await db.from("ipos").select("*").order("close_date", { ascending: false, nullsFirst: true }).limit(100);
+  const { data, error } = await db.from("ipos").select("*").order("close_date", { ascending: false, nullsFirst: true }).limit(1000);
   return { ipos: (data ?? []) as Ipo[], saved: !error };
 }

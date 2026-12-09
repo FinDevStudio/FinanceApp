@@ -12,7 +12,7 @@ for (const file of [".env.local", ".env"]) {
 
 const [job, ...flags] = process.argv.slice(2);
 if (!job || !process.env.CRON_SECRET) {
-  console.error(job ? "Add CRON_SECRET (16 or more characters) to .env" : "Usage: npm run job -- nav|gold|ipo|backfill|email [--dry]");
+  console.error(job ? "Add CRON_SECRET (16 or more characters) to .env" : "Usage: npm run job -- nav|gold|ipo|ipo_gmp|backfill|email [--dry]");
   process.exit(2);
 }
 const base = (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");

@@ -21,8 +21,7 @@ async function lastAttempt(name: Name) {
 
 async function tick() {
   for (const name of Object.keys(SCHEDULE) as Name[]) {
-    if (name === "ipo" && !process.env.IPOALERTS_API_KEY) continue;
-    // IPO requests are rationed, so a failed run waits for its next time.
+    // Failed IPO source runs wait for the next scheduled refresh.
     if (!isDue(SCHEDULE[name], Date.now(), await lastAttempt(name), name !== "ipo")) continue;
     const at = Date.now();
     try {
