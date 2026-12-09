@@ -1,0 +1,71 @@
+.page { --gold: #e9bd5c; --ivory: #f6efe0; position: relative; background: #070608; color: var(--ivory); }
+.stage { position: fixed; inset: 0; }
+.shade { position: fixed; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(5, 4, 6, .82), rgba(5, 4, 6, .45) 32%, rgba(5, 4, 6, 0) 52%); transition: opacity .5s; }
+.shade[data-panel="3"] { background: linear-gradient(180deg, rgba(5, 4, 6, .94), rgba(5, 4, 6, .78) 18%, rgba(5, 4, 6, 0) 34%); }
+.shade[data-panel="4"] { background: radial-gradient(62% 58% at 50% 50%, rgba(5, 4, 6, .93), rgba(5, 4, 6, .45)); }
+.shade[data-panel="-1"] { opacity: 0; }
+.track { height: 780vh; }
+
+.panel { position: fixed; inset: 0; z-index: 2; display: flex; align-items: center; padding: 5rem clamp(1rem, 5vw, 4.5rem); pointer-events: none; visibility: hidden; opacity: 0; transform: translateY(2rem); transition: opacity .45s, transform .6s cubic-bezier(.2, .8, .2, 1), visibility .6s; }
+.panel[data-on] { visibility: visible; opacity: 1; transform: none; }
+.panel > div { max-width: min(34rem, 44vw); pointer-events: auto; }
+.page h1, .page h2, .page h3 { font-family: var(--font-vault), serif; font-weight: 500; letter-spacing: -.01em; text-wrap: balance; }
+.page h1 { font-size: clamp(3.2rem, 7vw, 6.8rem); line-height: .98; background: linear-gradient(175deg, #fff3cf 20%, #d9a63f 55%, #fbe6a8 70%, #a87a24); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: .08em; }
+.page h2 { font-size: clamp(2.3rem, 4.4vw, 4.2rem); line-height: 1.05; }
+.panel p { margin-top: 1.1rem; max-width: 28rem; font-size: clamp(1rem, 1.3vw, 1.18rem); line-height: 1.6; color: rgba(246, 239, 224, .86); }
+.panel .big { margin-top: 1.1rem; font-family: var(--font-vault), serif; font-size: clamp(3rem, 5.6vw, 5.4rem); line-height: 1; color: var(--gold); font-variant-numeric: tabular-nums; }
+.slider { display: block; margin-top: 1rem; max-width: 28rem; font-size: .95rem; font-weight: 600; }
+.slider input { width: 100%; margin-top: .6rem; accent-color: var(--gold); }
+.toggle { display: inline-flex; gap: .25rem; margin-top: .8rem; padding: .25rem; border: 1px solid rgba(233, 189, 92, .4); border-radius: 99px; }
+.toggle button { border-radius: 99px; padding: .4rem 1rem; font-size: .88rem; font-weight: 700; }
+.toggle button[aria-pressed="true"] { background: var(--gold); color: #1c1303; }
+.panel small { display: block; margin-top: .7rem; max-width: 28rem; font-size: .78rem; line-height: 1.5; opacity: .7; }
+.cta { display: inline-block; margin-top: 1.3rem; border-radius: 99px; padding: .9rem 1.7rem; background: linear-gradient(170deg, #ffe7a6, #d79f36); color: #1c1303; font-weight: 800; font-size: .95rem; box-shadow: 0 14px 40px -14px rgba(233, 189, 92, .8); transition: transform .2s; }
+.cta:hover { transform: translateY(-2px); }
+
+.panel > div.top { position: absolute; top: 4.6rem; left: 50%; width: min(46rem, 92vw); max-width: none; transform: translateX(-50%); text-align: center; }
+.top h2 { font-size: clamp(1.9rem, 3.2vw, 3rem); }
+.top p { margin: .4rem auto 0; max-width: none; }
+.keys button { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.keys button:focus-visible { position: static; width: auto; height: auto; clip-path: none; margin-top: .6rem; border-radius: 99px; padding: .5rem 1rem; background: var(--ivory); color: #1c1303; font-weight: 700; }
+
+.card { position: fixed; z-index: 4; right: clamp(1rem, 4vw, 3.5rem); bottom: 4.6rem; width: min(23rem, calc(100vw - 2rem)); padding: 1.3rem 1.4rem; border: 1px solid rgba(233, 189, 92, .45); border-radius: 1.2rem; background: rgba(14, 12, 10, .88); backdrop-filter: blur(14px); box-shadow: 0 40px 80px -30px #000; animation: lift .45s cubic-bezier(.2, 1.2, .4, 1); }
+@keyframes lift { from { opacity: 0; transform: translateY(1.5rem) scale(.95); } }
+.page .card h3 { font-size: 1.5rem; line-height: 1.15; }
+.card dl { display: flex; justify-content: space-between; gap: .8rem; margin-top: .9rem; }
+.card dt { font-size: .75rem; opacity: .65; }
+.card dd { font-size: 1.15rem; font-weight: 800; color: #7be3a4; font-variant-numeric: tabular-nums; }
+.card div:last-of-type dd { color: var(--ivory); }
+.card dd[data-down] { color: #ff8a80; }
+.card svg { width: 100%; margin-top: .8rem; }
+.card path { fill: none; stroke: var(--gold); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.row { display: flex; align-items: center; justify-content: space-between; margin-top: .8rem; font-size: .88rem; font-weight: 700; }
+.row .cta { margin-top: 0; padding: .65rem 1.2rem; }
+
+.panel > div.end { margin: 0 auto; max-width: 48rem; text-align: center; }
+.end p { margin-inline: auto; }
+.panel .ipos { margin-top: 1.6rem; max-width: 36rem; font-size: .92rem; }
+.ipos a { color: var(--gold); font-weight: 800; text-decoration: underline; text-underline-offset: .2em; }
+.end > p:last-child { margin: 1.6rem auto 0; font-size: .74rem; }
+
+.hint { position: fixed; z-index: 2; left: clamp(1rem, 5vw, 4.5rem); bottom: 4.4rem; font-size: .85rem; font-weight: 700; color: var(--gold); pointer-events: none; }
+.hint::after { content: ""; display: block; width: 1px; height: 2.2rem; margin: .4rem 0 0 1.1rem; background: linear-gradient(var(--gold), transparent); animation: fall 1.6s ease-in-out infinite; }
+@keyframes fall { 0%, 100% { transform: scaleY(.4); transform-origin: top; } 50% { transform: scaleY(1); transform-origin: top; } }
+.failed { position: fixed; z-index: 5; left: 50%; top: 5rem; transform: translateX(-50%); font-weight: 700; }
+
+@media (max-width: 760px) {
+  .shade { background: linear-gradient(0deg, rgba(5, 4, 6, .96), rgba(5, 4, 6, .7) 36%, rgba(5, 4, 6, 0) 58%); }
+  .shade[data-panel="3"] { background: linear-gradient(180deg, rgba(5, 4, 6, .94), rgba(5, 4, 6, .8) 22%, rgba(5, 4, 6, 0) 33%); }
+  .shade[data-panel="4"] { background: linear-gradient(0deg, rgba(5, 4, 6, .96), rgba(5, 4, 6, .9) 52%, rgba(5, 4, 6, .35)); }
+  .panel { align-items: flex-end; padding: 4.5rem 1.1rem 4.4rem; }
+  .panel > div { max-width: 100%; width: 100%; }
+  .page h1 { font-size: 3.3rem; }
+  .page h2 { font-size: 2.05rem; }
+  .panel p { margin-top: .6rem; font-size: .93rem; }
+  .panel .big { margin-top: .6rem; font-size: 2.8rem; }
+  .cta { margin-top: .8rem; padding: .75rem 1.3rem; }
+  .panel > div.top { width: 92vw; }
+  .card { right: 1rem; bottom: 4.2rem; }
+  .hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .panel, .shade, .cta { transition: none; } .card, .hint::after { animation: none; } }

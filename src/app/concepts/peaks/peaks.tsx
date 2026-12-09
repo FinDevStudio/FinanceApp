@@ -10,42 +10,57 @@ import s from "./peaks.module.css";
 
 const W = 1000, H = 440, PAD = 24;
 
-/** Click the chart to set a line, then watch real history replay until it is crossed. */
-function Replay({ item }: { item: Series }) {
+type History = { dates: string[]; values: number[] };
+
+/** The line draws itself in. Click the chart to set a price, then watch history replay until it is crossed. */
+function Replay({ name, item }: { name: string; item: History }) {
   const lo = Math.min(...item.values), hi = Math.max(...item.values);
   const y = (v: number) => H - PAD - ((v - lo) / (hi - lo || 1)) * (H - PAD * 2);
   const x = (i: number) => (i / (item.values.length - 1)) * W;
   const [target, setTarget] = useState<number | null>(null);
-  const [upto, setUpto] = useState(item.values.length - 1);
+  const [upto, setUpto] = useState(0);
   const run = useRef(0);
+  const root = useRef<HTMLDivElement>(null);
 
+  const last = item.values.length - 1;
   const start = item.values[0];
   const above = target !== null && target > start;
   const hit = target === null ? -1 : item.values.findIndex((v) => (above ? v >= target : v <= target));
   const crossed = hit >= 0 && upto >= hit;
+  const change = (item.values[last] / start - 1) * 100;
 
-  useEffect(() => () => cancelAnimationFrame(run.current), []);
-
-  function replay(value: number) {
+  function draw(duration: number) {
     cancelAnimationFrame(run.current);
-    setTarget(value);
-    if (reducedMotion()) return setUpto(item.values.length - 1);
+    if (reducedMotion()) return setUpto(last);
     const from = performance.now();
     const step = (now: number) => {
-      const n = Math.min(item.values.length - 1, Math.floor(ease((now - from) / 3200) * item.values.length));
+      const n = Math.max(0, Math.min(last, Math.floor(ease((now - from) / duration) * item.values.length)));
       setUpto(n);
-      if (n < item.values.length - 1) run.current = requestAnimationFrame(step);
+      if (n < last) run.current = requestAnimationFrame(step);
     };
     setUpto(0);
     run.current = requestAnimationFrame(step);
   }
 
+  useEffect(() => {
+    draw(1800);
+    // Once the drawer has opened, bring the chart on screen.
+    const scroll = setTimeout(() => root.current?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" }), 650);
+    return () => { cancelAnimationFrame(run.current); clearTimeout(scroll); };
+  }, []);
+
+  function replay(value: number) {
+    setTarget(value);
+    draw(3200);
+  }
+
   const path = item.values.slice(0, upto + 1).map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join("");
 
   return (
-    <div>
+    <div ref={root} className={s.result}>
+      <p className={s.span}><strong>{name}</strong> {day(item.dates[0])} to {day(item.dates[last])}: {change >= 0 ? "up" : "down"} {Math.abs(change).toFixed(1)}%</p>
       <div className={s.chart}>
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Price history of ${item.name}. Click to set a target price.`}
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Five year price history of ${name}. Click to set a target price.`}
           onClick={(e) => {
             const box = e.currentTarget.getBoundingClientRect();
             const at = ((e.clientY - box.top) / box.height) * H;
@@ -66,11 +81,54 @@ function Replay({ item }: { item: Series }) {
           <p>Click anywhere on the chart to set your price.</p>
         ) : crossed ? (
           <p key={target} className={s.toast}><strong>You would have had an email on {day(item.dates[hit])}.</strong> The price {above ? "rose to" : "fell to"} {money(item.values[hit])}.</p>
-        ) : hit < 0 && upto === item.values.length - 1 ? (
-          <p>It never got there in these three years. Try another height.</p>
+        ) : hit < 0 && upto === last ? (
+          <p>It never got there in this time. Try another height.</p>
         ) : (
           <p>Replaying {day(item.dates[upto])}…</p>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Only the fund buttons show at first. Choosing one opens its chart underneath. */
+function Picker({ funds }: { funds: Series[] }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const [shown, setShown] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<Record<string, History | "failed">>({});
+  const fund = funds.find((f) => f.code === shown);
+  const history = shown ? loaded[shown] : undefined;
+
+  async function choose(code: string) {
+    if (code === picked) return setPicked(null);
+    setPicked(code);
+    // The last chart stays in place while the drawer closes.
+    setShown(code);
+    if (loaded[code] && loaded[code] !== "failed") return;
+    setLoaded(({ [code]: _, ...rest }) => rest);
+    const result: History | "failed" = await fetch(`/concepts/peaks/history?code=${code}`)
+      .then((r) => (r.ok ? r.json() : "failed"))
+      .catch(() => "failed");
+    setLoaded((all) => ({ ...all, [code]: result }));
+  }
+
+  return (
+    <div>
+      <div className={s.chips}>
+        {funds.map((f) => (
+          <button key={f.code} aria-pressed={f.code === picked} aria-expanded={f.code === picked} onClick={() => choose(f.code)}>{f.name}</button>
+        ))}
+      </div>
+      <div className={s.drawer} data-open={picked !== null || undefined}>
+        <div>
+          {fund && (history === "failed" ? (
+            <p className={s.wait} role="status">That history did not load. Close it and try again.</p>
+          ) : history ? (
+            <Replay key={fund.code} name={fund.name} item={history} />
+          ) : (
+            <p className={s.wait} role="status">Loading five years of {fund.name}…</p>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -132,13 +190,9 @@ function Trail() {
   );
 }
 
-export function Peaks({ data }: { data: ConceptData }) {
+export function Peaks({ data, funds }: { data: ConceptData; funds: Series[] }) {
   const [selected, setSelected] = useState<number | null>(null);
-  const [replayAt, setReplayAt] = useState(0);
   const ref = useReveal<HTMLElement>();
-  const choices = data.series.slice(0, 5);
-  const picked = selected ?? replayAt;
-  const item = data.series[picked];
 
   return (
     <main ref={ref} className={s.page}>
@@ -152,23 +206,17 @@ export function Peaks({ data }: { data: ConceptData }) {
         </div>
       </header>
 
-      {data.series.length > 7 ? (
-        <Flight series={data.series} selected={selected} onSelect={setSelected} />
+      {funds.length ? (
+        <Flight series={funds} selected={selected} onSelect={setSelected} />
       ) : (
-        <section className={s.empty}><h1>Your money has a shape</h1><p>Price history is not loaded yet. Run the backfill job, then reload.</p></section>
+        <section className={s.empty}><h1>Your money has a shape</h1><p>Fund prices could not be loaded just now. Reload in a minute.</p></section>
       )}
 
-      {item && (
+      {funds.length > 0 && (
         <section className={s.replay}>
           <div data-reveal>
-            <h2>Name your price. We’ll replay history.</h2>
-            <div className={s.chips}>
-              {(selected !== null && selected >= choices.length ? [...choices, data.series[selected]] : choices).map((c) => {
-                const i = data.series.indexOf(c);
-                return <button key={c.code} aria-pressed={i === picked} onClick={() => { setSelected(null); setReplayAt(i); }}>{c.name}</button>;
-              })}
-            </div>
-            <Replay key={item.code} item={item} />
+            <h2>Pick a fund. Name your price.</h2>
+            <Picker funds={funds} />
           </div>
         </section>
       )}

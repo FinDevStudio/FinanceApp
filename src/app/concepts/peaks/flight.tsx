@@ -7,6 +7,8 @@ import s from "./peaks.module.css";
 
 const GAP = 1.05;
 const NEAR = 3.9;
+const SLOPE = 16;
+const percent = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(1)}%`;
 
 /** Fly over a mountain range in which every ridge is one fund's real price history. */
 export function Flight({ series, selected, onSelect }: { series: Series[]; selected: number | null; onSelect: (i: number | null) => void }) {
@@ -18,14 +20,17 @@ export function Flight({ series, selected, onSelect }: { series: Series[]; selec
   const state = useRef({ px: -1, py: -1, hover: null as number | null, camX: 0, travel: 0, lift: [] as number[], born: 0 });
   const [hover, setHover] = useState<number | null>(null);
 
-  const ridges = useMemo(() => series.map((item) => {
-    const lo = Math.min(...item.values), hi = Math.max(...item.values);
-    // Fade both ends to the ground so each ridge reads as a mountain.
-    return item.values.map((v, i) => {
-      const edge = ease(Math.min(i, item.values.length - 1 - i) / 16);
-      return (0.12 + 0.88 * ((v - lo) / (hi - lo || 1))) * edge;
+  const ridges = useMemo(() => {
+    // Every ridge is the gain or loss since a year ago, on one shared scale, so heights can be compared.
+    const gains = series.map((item) => item.values.map((v) => v / item.values[0] - 1));
+    const lo = Math.min(...gains.flat()), hi = Math.max(...gains.flat());
+    return gains.map((points) => {
+      const heights = points.map((v) => 0.12 + 0.88 * ((v - lo) / (hi - lo || 1)));
+      // Slopes down to the ground are added outside the year, so no real price is flattened.
+      const slope = (to: number) => Array.from({ length: SLOPE }, (_, i) => to * ease(i / SLOPE));
+      return [...slope(heights[0]), ...heights, ...slope(heights[heights.length - 1]).reverse()];
     });
-  }), [series]);
+  }, [series]);
 
   useFrame((time) => {
     const el = canvas.current, box = section.current;
@@ -121,11 +126,40 @@ export function Flight({ series, selected, onSelect }: { series: Series[]; selec
       ctx.strokeStyle = lit > 0.05 ? `rgba(255, ${lerp(255, 190, lit)}, ${lerp(255, 60, lit)}, ${fade})` : `rgba(255,255,255,${fade * lerp(0.92, 0.3, haze)})`;
       ctx.stroke();
       // Today's price: a lamp at the right end of the ridge.
-      const end = xs.length - 17;
+      const end = xs.length - 1 - SLOPE;
       ctx.beginPath();
       ctx.arc(xs[end], ys[end], Math.max(1.4, 14 / depth) * (1 + lit), 0, Math.PI * 2);
       ctx.fillStyle = `rgba(255, 190, 60, ${fade * lerp(1, 0.25, haze)})`;
       ctx.fill();
+    }
+
+    // Name and one-year return on the closest ridges, drawn after them so no ridge hides a label.
+    ctx.font = `700 ${w < 700 ? 11 : 13}px ${getComputedStyle(el).fontFamily}`;
+    ctx.textBaseline = "middle";
+    const placed: { left: number; top: number; width: number }[] = [];
+    // Nearest first: a farther label that would collide moves up out of the way.
+    for (const shape of shapes) {
+      if (!shape) continue;
+      const alpha = range(shape.depth, 2.4, 3.4) * (1 - range(shape.depth, 8.5, 10.5)) * (still ? 1 : ease(clamp((time - st.born - 1) / 0.8)));
+      if (alpha <= 0) continue;
+      const item = series[shape.i];
+      const text = `${item.name}  ${percent(item.change1y!)}`;
+      const width = ctx.measureText(text).width + 18;
+      // Spread labels sideways so neighbours do not sit on top of each other.
+      const at = [0.24, 0.68, 0.44, 0.8, 0.32, 0.58][shape.i % 6] * w;
+      const n = Math.max(1, shape.xs.findIndex((x) => x >= at));
+      const left = clamp(at - width / 2, 6, w - width - 6);
+      let top = shape.ys[n] - 30;
+      while (placed.some((b) => Math.abs(b.top - top) < 25 && left < b.left + b.width + 4 && b.left < left + width + 4)) top -= 25;
+      placed.push({ left, top, width });
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = "#fff8ea";
+      ctx.beginPath();
+      ctx.roundRect(left, top, width, 22, 11);
+      ctx.fill();
+      ctx.fillStyle = "#08155f";
+      ctx.fillText(text, left + 9, top + 12);
+      ctx.globalAlpha = 1;
     }
 
     if (tag.current) {
@@ -148,12 +182,12 @@ export function Flight({ series, selected, onSelect }: { series: Series[]; selec
       <div className={s.stage}>
         <h1 ref={title} className={s.title}>Your money<br />has a shape</h1>
         <canvas ref={canvas} className={s.range} data-point={hover !== null || undefined}
-          aria-label="Mountain range drawn from the price history of gold funds. Use the fund buttons further down to read each one."
+          aria-label={`Mountain range of one year returns. ${series.map((f) => `${f.name} ${percent(f.change1y!)}`).join(", ")}`}
           onPointerMove={place} onPointerDown={place}
           onPointerLeave={() => { state.current.px = -1; state.current.py = -1; }}
           onClick={() => onSelect(state.current.hover)} />
         <div ref={tag} className={s.tag}>{pointed && <><strong>{pointed.name}</strong><span>{change(pointed.change1y)}</span></>}</div>
-        <p ref={(el) => { captions.current[0] = el; }} className={s.caption}>Every ridge is a real gold fund. Three years of its price, left to right.</p>
+        <p ref={(el) => { captions.current[0] = el; }} className={s.caption}>Each ridge is a well-known fund over the past year. Higher means it gained more.</p>
         <p ref={(el) => { captions.current[1] = el; }} className={s.caption}>Point at one to read it. Click to climb it.</p>
         {chosen && (
           <aside className={s.card} key={chosen.code}>
