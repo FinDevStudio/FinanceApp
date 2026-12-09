@@ -3,7 +3,11 @@ import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { PLAN_LABELS, TYPE_LABELS, type FundStats } from "@/lib/fund-stats";
 
-const COLORS = ["#ffb627", "#3dccf0", "#f0529c", "#b7a6ff", "#c3e45b"];
+const COLORS = {
+  dark: ["#ffb627", "#3dccf0", "#f0529c", "#b7a6ff", "#c3e45b"],
+  // Deeper versions, so the dots still show on a pale background.
+  light: ["#c97c00", "#067fa8", "#cf2072", "#5a3fd1", "#5c8500"],
+};
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 type Label = { x: number; y: number; title: string; count: number };
@@ -121,11 +125,11 @@ export function FundField({ stats }: { stats: FundStats }) {
     const writeLabels = (layer: HTMLDivElement, labels: Label[]) => {
       layer.replaceChildren(...labels.map((l) => {
         const node = document.createElement("div");
-        node.className = "absolute -translate-y-full text-xs leading-tight text-white/70 md:text-sm";
+        node.className = "absolute -translate-y-full text-xs leading-tight text-onband/70 md:text-sm";
         node.style.left = `${l.x}px`;
         node.style.top = `${l.y}px`;
         const count = document.createElement("strong");
-        count.className = "block font-display text-lg text-white md:text-3xl";
+        count.className = "block font-display text-lg text-onband md:text-3xl";
         count.textContent = l.count.toLocaleString("en-IN");
         node.append(count, l.title);
         return node;
@@ -137,7 +141,7 @@ export function FundField({ stats }: { stats: FundStats }) {
       const named = list.slice(0, wide ? 7 : 4).filter((c) => c.r > 24);
       layer.replaceChildren(...named.map((c) => {
         const node = document.createElement("div");
-        node.className = "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-night/85 px-2.5 py-1 text-[11px] font-semibold text-white ring-1 ring-white/15 md:text-xs";
+        node.className = "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-surface/85 px-2.5 py-1 text-[11px] font-semibold text-ink ring-1 ring-ink/15 md:text-xs";
         node.style.left = `${c.x}px`;
         node.style.top = `${c.y}px`;
         node.textContent = shortName(c.name);
@@ -205,10 +209,11 @@ export function FundField({ stats }: { stats: FundStats }) {
       }
 
       ctx.clearRect(0, 0, w, h);
+      const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
       const dot = w < 600 ? 0.8 : 1.15;
       const a = layouts[from], b = layouts[from + 1];
       byType.forEach((ids, c) => {
-        ctx.fillStyle = COLORS[c];
+        ctx.fillStyle = COLORS[theme][c];
         ctx.beginPath();
         for (const i of ids) {
           const t = ease(clamp((local - delay[i]) / 0.65));
@@ -233,7 +238,7 @@ export function FundField({ stats }: { stats: FundStats }) {
 
       const hovered = shown > 2.8 ? circles.find((c) => Math.hypot(c.x - mouse.x, c.y - mouse.y) <= c.r) : undefined;
       if (hovered) {
-        ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+        ctx.strokeStyle = theme === "dark" ? "#fff" : "#1a1446"; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(hovered.x, hovered.y, hovered.r + 3, 0, Math.PI * 2); ctx.stroke();
       }
       if (tip.current) {
@@ -297,13 +302,13 @@ export function FundField({ stats }: { stats: FundStats }) {
   const words = "ways to invest. Here is every one.".split(" ");
 
   return (
-    <section ref={section} className="relative h-[460vh] bg-night text-white">
+    <section ref={section} className="relative h-[460vh] bg-band text-onband">
       <div className="sticky top-[var(--nav)] h-[calc(100svh-var(--nav))] overflow-hidden">
         <canvas ref={canvas} className="absolute inset-0 h-full w-full" role="img" aria-label={`${total} dots, one for each mutual fund option`} />
         {[0, 1, 2].map((i) => (
           <div key={i} ref={(node) => { labelLayers.current[i] = node; }} aria-hidden className="pointer-events-none absolute inset-0 opacity-0" />
         ))}
-        <div ref={tip} className="pointer-events-none absolute left-0 top-0 w-max max-w-56 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-ink opacity-0" />
+        <div ref={tip} className="pointer-events-none absolute left-0 top-0 w-max max-w-56 rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-canvas opacity-0" />
         <div className="pointer-events-none relative mx-auto h-full max-w-7xl px-5 md:px-8">
           {steps.map((step, i) => (
             <div key={i} ref={(node) => { copy.current[i] = node; }}
@@ -324,19 +329,19 @@ export function FundField({ stats }: { stats: FundStats }) {
               ) : (
                 <h2 className="text-4xl font-bold leading-[.98] md:text-5xl xl:text-6xl">{step.title}</h2>
               )}
-              <p className={`mt-5 max-w-md text-base text-white/70 md:text-lg ${i === 0 ? "rise [animation-delay:.8s]" : ""}`}>{step.text}</p>
+              <p className={`mt-5 max-w-md text-base text-onband/70 md:text-lg ${i === 0 ? "rise [animation-delay:.8s]" : ""}`}>{step.text}</p>
               {i === 0 && (
                 <div className="rise mt-7 flex flex-wrap gap-3 [animation-delay:.95s]">
-                  <Link href="/funds" className="btn bg-marigold text-ink hover:bg-white">Search funds</Link>
-                  <Link href="/gold" className="btn border border-white/30 hover:bg-white/10">Today&apos;s gold rate</Link>
+                  <Link href="/funds" className="btn bg-marigold text-night hover:bg-surface hover:text-ink">Search funds</Link>
+                  <Link href="/gold" className="btn border border-onband/30 hover:bg-onband/10">Today&apos;s gold rate</Link>
                 </div>
               )}
             </div>
           ))}
           <div aria-hidden className="absolute bottom-6 left-5 flex gap-1.5 md:left-8">
             {steps.map((_, i) => (
-              <span key={i} className="h-1 w-8 overflow-hidden rounded-full bg-white/20">
-                <span ref={(node) => { ticks.current[i] = node; }} className="block h-full origin-left scale-x-0 bg-white" />
+              <span key={i} className="h-1 w-8 overflow-hidden rounded-full bg-onband/20">
+                <span ref={(node) => { ticks.current[i] = node; }} className="block h-full origin-left scale-x-0 bg-onband" />
               </span>
             ))}
           </div>

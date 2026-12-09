@@ -68,7 +68,7 @@ export function MyCasPortfolio() {
     if (!r.ok) setError(d.error ?? "Could not delete the statement.");
     else { setUploads(v => v.filter(x => x.id !== id)); setSelectedId(v => v === id ? "" : v); setMessage("Statement and its derived data deleted."); }
   }
-  const sectionsNav = <nav aria-label="Portfolio sections" className="flex gap-2 overflow-x-auto pb-1">{sections.map((s, i) => <a key={s} href={`#cas-${i}`} className="shrink-0 rounded-full border border-line bg-white px-3 py-2 text-xs font-semibold hover:border-brand hover:text-brand">{s}</a>)}</nav>;
+  const sectionsNav = <nav aria-label="Portfolio sections" className="flex gap-2 overflow-x-auto pb-1">{sections.map((s, i) => <a key={s} href={`#cas-${i}`} className="shrink-0 rounded-full border border-line bg-surface px-3 py-2 text-xs font-semibold hover:border-brand hover:text-brand">{s}</a>)}</nav>;
   const emptyPanel = (title: string, reason: string) => <div className="rounded-xl border border-dashed border-line bg-canvas p-5"><b className="text-sm">{title}</b><p className="mt-1 text-sm text-muted">{reason}</p></div>;
 
   return <div className="space-y-5">
@@ -76,7 +76,7 @@ export function MyCasPortfolio() {
       <div className="bg-night p-5 text-white sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div><p className="text-xs font-bold uppercase tracking-[.16em] text-white/60">Personal portfolio</p><h2 className="mt-2 text-2xl font-bold sm:text-3xl">Your CAS dashboard</h2><p className="mt-2 max-w-2xl text-sm text-white/70">Review the statement selected for analysis. Figures only appear when they can be calculated from validated statement data.</p></div>
-          <label className="min-w-56 text-xs font-semibold text-white/70">Statement snapshot<select className="field mt-1 bg-white text-ink" value={selectedId} onChange={e => setSelectedId(e.target.value)} disabled={!uploads.length}><option value="">{loading ? "Loading statements…" : uploads.length ? "Choose a statement" : "No statements uploaded"}</option>{uploads.map(u => <option key={u.id} value={u.id}>{u.provider ?? "CAS"} · {u.statement_date ?? new Date(u.created_at).toLocaleDateString("en-IN")} · {u.processing_status.replaceAll("_", " ")}</option>)}</select></label>
+          <label className="min-w-56 text-xs font-semibold text-white/70">Statement snapshot<select className="field mt-1 bg-white text-night" value={selectedId} onChange={e => setSelectedId(e.target.value)} disabled={!uploads.length}><option value="">{loading ? "Loading statements…" : uploads.length ? "Choose a statement" : "No statements uploaded"}</option>{uploads.map(u => <option key={u.id} value={u.id}>{u.provider ?? "CAS"} · {u.statement_date ?? new Date(u.created_at).toLocaleDateString("en-IN")} · {u.processing_status.replaceAll("_", " ")}</option>)}</select></label>
         </div>
         <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-white/70"><span>{selected ? `${selected.provider ?? "Provider not identified"} statement` : "No statement selected"}</span><span>Statement date: {statementsDate ?? "Not extracted"}</span><span>Uploaded: {selected ? new Date(selected.created_at).toLocaleDateString("en-IN") : "—"}</span><span>{schemes.length} detected scheme identities</span></div>
       </div>

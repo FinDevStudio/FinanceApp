@@ -11,9 +11,15 @@ export const metadata: Metadata = {
   description: "Mutual fund price history, gold rates, IPO dates and email alerts.",
 };
 
+// Runs before the page is painted, so a dark-theme visitor never sees a white flash.
+const themeScript = `try{var t=localStorage.getItem("theme")}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")`;
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${display.variable} ${body.variable}`}>
+    <html lang="en" className={`${display.variable} ${body.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body>
         <SiteNav />
         {children}

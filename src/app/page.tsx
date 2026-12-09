@@ -16,10 +16,10 @@ export default async function Home() {
   return (
     <main>
       {stats ? <FundField stats={stats} /> : (
-        <section className="flex min-h-[80vh] flex-col items-center justify-center bg-night px-5 text-center text-white">
+        <section className="flex min-h-[80vh] flex-col items-center justify-center bg-band px-5 text-center text-onband">
           <h1 className="max-w-3xl text-5xl font-bold md:text-7xl">Track funds, gold and IPOs</h1>
-          <p className="mt-5 max-w-md text-white/70">Fund data could not be loaded. Check the Supabase keys in .env, then run the price job.</p>
-          <Link href="/funds" className="btn mt-7 bg-marigold text-ink">Search funds</Link>
+          <p className="mt-5 max-w-md text-onband/70">Fund data could not be loaded. Check the Supabase keys in .env, then run the price job.</p>
+          <Link href="/funds" className="btn mt-7 bg-marigold text-night">Search funds</Link>
         </section>
       )}
       <AlertStory />

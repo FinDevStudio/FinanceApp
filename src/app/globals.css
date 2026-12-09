@@ -2,23 +2,46 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { --nav: 6.75rem; }
+:root {
+  --nav: 6.75rem;
+  --canvas: 244 242 255; --surface: 255 255 255; --line: 226 222 245; --ink: 26 20 70; --muted: 98 93 134; --brand: 75 50 214;
+  --band: 214 204 255; --onband: 26 20 70; --story: 255 182 39; --onstory: 26 20 70; --gold: 138 86 0;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --canvas: 11 8 30; --surface: 24 19 54; --line: 52 45 98; --ink: 238 235 255; --muted: 166 159 205; --brand: 167 148 255;
+  --band: 20 15 56; --onband: 255 255 255; --story: 40 28 8; --onstory: 255 196 77; --gold: 255 182 39;
+  color-scheme: dark;
+}
 @media (min-width: 768px) { :root { --nav: 4rem; } }
 
-body { background: #f4f2ff; color: #1a1446; font-family: var(--font-body), sans-serif; -webkit-font-smoothing: antialiased; }
+body { background: rgb(var(--canvas)); color: rgb(var(--ink)); font-family: var(--font-body), sans-serif; -webkit-font-smoothing: antialiased; }
 
 @layer base {
   h1, h2, h3 { font-family: var(--font-display), sans-serif; letter-spacing: -0.025em; }
   :focus-visible { outline: 3px solid #f0529c; outline-offset: 2px; }
-  input[type="range"] { accent-color: #4b32d6; }
+  input[type="range"] { accent-color: rgb(var(--brand)); }
 }
 
 @layer components {
-  .panel { @apply rounded-2xl border border-line bg-white shadow-card; }
-  .field { @apply w-full rounded-xl border border-line bg-white px-3.5 py-3 text-sm outline-none focus:border-brand; }
+  .panel { @apply rounded-2xl border border-line bg-surface shadow-card; }
+  .field { @apply w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-sm outline-none focus:border-brand; }
   .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold transition-colors disabled:opacity-40; }
-  .btn-primary { @apply btn bg-brand text-white hover:bg-ink; }
+  .btn-primary { @apply btn bg-brand text-canvas hover:bg-ink; }
 }
+
+/* Charts take their lines and labels from the theme. */
+.recharts-cartesian-grid line, .recharts-cartesian-axis-line { stroke: rgb(var(--line)); }
+.recharts-cartesian-axis-tick-value { fill: rgb(var(--muted)); }
+.recharts-default-tooltip { background: rgb(var(--surface)) !important; border-color: rgb(var(--line)) !important; border-radius: 12px; }
+
+/* While the theme changes, the new one is uncovered by spreading ink (see ink-spread.ts). */
+.ink-turn::view-transition-old(root), .ink-turn::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+.ink-turn::view-transition-new(ink) { animation: none; }
+.ink-turn::view-transition-old(ink) { display: none; }
+.ink-fringe { position: fixed; inset: 0; z-index: 100; width: 100vw; height: 100vh; pointer-events: none; view-transition-name: ink; }
+.theme-sun, :root[data-theme="dark"] .theme-moon { display: none; }
+:root[data-theme="dark"] .theme-sun { display: block; }
 
 /* Each headline word slides up from behind its own line. */
 .word-mask { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .12em; margin-bottom: -.12em; }

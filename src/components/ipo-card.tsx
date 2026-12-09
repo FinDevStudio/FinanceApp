@@ -29,7 +29,7 @@ export function IpoCard({ ipo }: { ipo: Ipo }) {
         <h3 className="text-xl font-bold leading-tight">{ipo.name}</h3>
         <span className="shrink-0 rounded-full bg-canvas px-2.5 py-1 text-xs font-semibold text-muted">{ipo.kind}</span>
       </div>
-      <p className={`mt-2 w-fit rounded-full px-3 py-1 text-sm font-semibold ${open ? "bg-marigold text-ink" : "bg-canvas text-ink"}`}>{deadline(ipo)}</p>
+      <p className={`mt-2 w-fit rounded-full px-3 py-1 text-sm font-semibold ${open ? "bg-marigold text-night" : "bg-canvas text-ink"}`}>{deadline(ipo)}</p>
 
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
         {([

@@ -19,7 +19,7 @@ export function GoldFundList({ funds }: { funds: GoldFund[] }) {
       <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
         <div role="group" aria-label="Type" className="flex gap-1">
           {TABS.map((name) => (
-            <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)} className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === name ? "bg-ink text-white" : "text-muted hover:text-ink"}`}>{name}</button>
+            <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)} className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === name ? "bg-ink text-canvas" : "text-muted hover:text-ink"}`}>{name}</button>
           ))}
         </div>
         <input aria-label="Search gold funds" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name" className="field min-w-48 flex-1" />
