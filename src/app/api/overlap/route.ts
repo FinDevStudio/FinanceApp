@@ -29,7 +29,7 @@ export async function GET(request: Request) {
       return { id: candidate.id, name: candidate.name, overlapWithClosestFund: best, duplicatedExposureAfter: bestAfter,
         reducedExposure: improvement, newStocks: analysis.stocks.filter(x => x.fundsHolding === 1 && !selected.some(f => f.holdings.some(h => h.isin === x.isin))).length };
     }).filter(Boolean).sort((a, b) => (b?.reducedExposure ?? 0) - (a?.reducedExposure ?? 0)).slice(0, 5);
-    return NextResponse.json({ month: data!.month, result: current, recommendations, funds: selected.map(s => ({ id: s.id, name: s.name, houseName: s.houseName, holdingsCount: s.holdings.length })) });
+    return NextResponse.json({ month: data!.month, source: data!.source, result: current, recommendations, funds: selected.map(s => ({ id: s.id, name: s.name, houseName: s.houseName, holdingsCount: s.holdings.length, reportingDate: s.portfolioDate ?? null, sourceUrl: s.sourceUrl ?? null })) });
   }
   const a = data?.schemes.find((s) => s.id === params.get("a"));
   const b = data?.schemes.find((s) => s.id === params.get("b"));

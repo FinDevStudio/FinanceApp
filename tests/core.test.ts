@@ -15,7 +15,9 @@ import { matchGmp, parseGmpPayload } from "../src/lib/jobs/gmp.ts";
 import { normalizeGdelt } from "../src/lib/news-normalize.ts";
 import { dueReminder, reminderLine } from "../src/lib/core/reminders.ts";
 import { isAdminUser } from "../src/lib/core/roles.ts";
+import { safeReturnPath } from "../src/lib/core/return-to.ts";
 import { dutyOn, oneADay } from "../src/lib/core/gold.ts";
+import { estimateCard, validateCardDataset, type CardAdvisorCard } from "../src/lib/credit-cards/core.ts";
 
 function textPdf(text: string) {
   const body = `BT /F1 12 Tf 72 720 Td (${text.replace(/[()\\]/g, "\\$&")}) Tj ET`;
@@ -403,9 +405,40 @@ test("only app_metadata makes an admin", () => {
   assert.equal(isAdminUser(null), false);
 });
 
+test("post-auth return paths stay on this site", () => {
+  assert.equal(safeReturnPath("/overlap?ids=1,2"), "/overlap?ids=1,2");
+  assert.equal(safeReturnPath("//attacker.example"), "/start");
+  assert.equal(safeReturnPath("https://attacker.example"), "/start");
+  assert.equal(safeReturnPath("/\\\\attacker.example"), "/start");
+});
+
 test("past gold prices use the duty of their day, one per day", () => {
   assert.equal(dutyOn("2026-05-12"), 6);
   assert.equal(dutyOn("2026-05-13"), 15);
   assert.deepEqual(oneADay([{ captured_at: "2026-12-09T04:00:00Z" }, { captured_at: "2026-12-09T12:00:00Z" }, { captured_at: "2026-12-08T12:00:00Z" }]).map((r) => r.captured_at),
     ["2026-12-08T12:00:00Z", "2026-12-09T12:00:00Z"]);
+});
+
+test("credit card estimates apply documented uncapped rates without stacking and keep unknown fees unknown", () => {
+  const card: CardAdvisorCard = {
+    cardKey: "sample-card", name: "Sample", issuer: "Sample Bank", annualFeeRs: 500, joiningFeeRs: 250, feeWaiverSpendRs: 10000,
+    rewards: [
+      { category: "base", ratePct: 1 },
+      { category: "shopping", ratePct: 4 },
+      { category: "dining", ratePct: 8, monthlyCapRs: 100 },
+    ],
+  };
+  const estimate = estimateCard(card, { shopping: 1000, everyday: 500, dining: 1000 });
+  assert.equal(estimate.monthlyRewards, 45);
+  assert.equal(estimate.annualFee, 500);
+  assert.equal(estimate.firstYearNet, null);
+  assert.equal(estimate.subsequentYearNet, null);
+  assert.equal(estimate.completeness, "partial");
+  assert.ok(estimate.limits.some((item) => item.includes("cap is published")));
+  assert.ok(estimate.limits.some((item) => item.includes("qualifying-spend rules")));
+});
+
+test("credit card source dataset validation rejects duplicate card keys", () => {
+  const card = { cardKey: "same-card", name: "Card", issuer: "Bank", rewards: [] };
+  assert.throws(() => validateCardDataset({ publisher: "CardAdvisor", license: "CC BY 4.0", version: "1", asOf: "2026-12-01", cards: [card, card] }), /repeats card key/);
 });

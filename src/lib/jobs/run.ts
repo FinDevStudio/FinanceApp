@@ -9,6 +9,7 @@ import { runAlerts } from "./alerts";
 import { emailReady, sendAlertEmail } from "./email";
 import { AMFI_URL, enrichNseIpos, fetchBseIpos, fetchGdelt, fetchGoldSpot, fetchGoldSpotOn, fetchHistory, fetchNavFile, fetchNseIpos } from "./sources";
 import { fetchGmpValues, matchGmp } from "./gmp";
+import { importCreditCards } from "@/lib/credit-cards/ingest";
 
 type Report = Record<string, unknown> & { seen: number; written: number };
 
@@ -235,12 +236,17 @@ async function email(dry: boolean): Promise<Report> {
   return { seen: 1, written: 1, sentTo: process.env.SMTP_USER };
 }
 
-export const JOBS = { nav, gold, gold_history, ipo, ipo_gmp, news, reminders, backfill, email } as const;
+/** Refreshes the openly licensed CardAdvisor facts, lounge and change datasets. */
+async function credit_cards(dry: boolean): Promise<Report> {
+  return importCreditCards(adminClient(), dry);
+}
+
+export const JOBS = { nav, gold, gold_history, ipo, ipo_gmp, news, reminders, backfill, email, credit_cards } as const;
 export type JobName = keyof typeof JOBS;
 
 const SOURCES: Record<JobName, string> = {
   nav: AMFI_URL, gold: "gold-api.com", gold_history: "fawazahmed0/exchange-api", ipo: "NSE/BSE official public issue feeds", ipo_gmp: "IPO Guru",
-  news: "GDELT", reminders: "smtp", backfill: "mfapi.in", email: "smtp",
+  news: "GDELT", reminders: "smtp", backfill: "mfapi.in", email: "smtp", credit_cards: "CardAdvisor open datasets (CC BY 4.0)",
 };
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : (error as { message?: string })?.message ?? "Job failed");

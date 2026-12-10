@@ -1,5 +1,8 @@
 import { DashboardView, type DashboardData } from "@/components/dashboard-view";
 import { requireViewer } from "@/lib/auth";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "My Dashboard", robots: { index: false, follow: false } };
 import { stage } from "@/lib/core/ipo";
 import { getGold, getIpos } from "@/lib/market";
 import { createClient } from "@/lib/supabase/server";

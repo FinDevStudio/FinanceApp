@@ -1,6 +1,7 @@
 "use client";
 import { Bell, BellRing } from "lucide-react";
-import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { SignInPrompt } from "@/components/sign-in-prompt";
 import { useEffect, useState } from "react";
 import type { ReminderKind } from "@/lib/core/reminders";
 import { createClient } from "@/lib/supabase/client";
@@ -26,6 +27,7 @@ function load(): Promise<All> {
 }
 
 export function IpoReminder({ ipoId }: { ipoId: string }) {
+  const path = usePathname();
   const [state, setState] = useState<{ signedIn: boolean; ready: boolean; saved: Saved | null } | null>(null);
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<Record<ReminderKind, boolean>>({ last_day: true, two_hours: true, half_hour: true });
@@ -41,7 +43,7 @@ export function IpoReminder({ ipoId }: { ipoId: string }) {
   }, [ipoId]);
 
   if (!state) return <span className="btn invisible">Remind me</span>;
-  if (!state.signedIn) return <Link href="/login" className="btn border border-line"><Bell size={16} /> Sign in for reminders</Link>;
+  if (!state.signedIn) return <SignInPrompt returnTo={path} label="Sign in for reminders" description="Create a free account to save IPO closing reminders and receive personal notifications." className="btn border border-line"><><Bell size={16} /> Sign in for reminders</></SignInPrompt>;
   if (!state.ready) return <p className="text-xs text-muted">Reminders are not set up yet.</p>;
 
   async function save(turnOff: boolean) {

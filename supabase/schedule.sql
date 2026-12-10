@@ -28,4 +28,5 @@ select cron.schedule('ipo-gmp-c',   '30 15 * * *',         $$ select public.run_
 select cron.schedule('backfill',    '15,45 * * * *',       $$ select public.run_app_job('backfill') $$); -- every half hour
 select cron.schedule('gold-history', '30 19 * * *',        $$ select public.run_app_job('gold_history') $$); -- 1 am
 select cron.schedule('news',         '35 * * * *',         $$ select public.run_app_job('news') $$);         -- every hour
+select cron.schedule('credit-cards', '30 20 * * *',       $$ select public.run_app_job('credit_cards') $$); -- daily at 2 am IST
 select cron.schedule('reminders',    '*/5 * * * *',        $$ select public.run_app_job('reminders') $$);    -- every 5 minutes

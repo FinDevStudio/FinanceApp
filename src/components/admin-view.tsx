@@ -47,7 +47,7 @@ export function AdminView({ data }: { data: AdminData }) {
 
   return (
     <PageShell title="Admin" intro="When each kind of data was last pulled, and who can manage the site."
-      action={<div className="flex gap-2"><Link href="/dashboard" className="btn bg-onband text-band">My dashboard</Link><Link href="/admin/ipo" className="btn border border-onband/30">Edit IPOs</Link></div>}>
+      action={<div className="flex gap-2"><Link href="/dashboard" className="btn bg-onband text-band">My dashboard</Link><Link href="/admin/ipo" className="btn border border-onband/30">Edit IPOs</Link><Link href="/admin/learn" className="btn border border-onband/30">Learning content</Link><Link href="/admin/credit-cards" className="btn border border-onband/30">Credit cards</Link></div>}>
       {data.warnings.length > 0 && <ul className="mb-4 space-y-2">{data.warnings.map((w) => <li key={w} className="rounded-2xl border border-sun bg-sun/15 p-3 text-sm">{w}</li>)}</ul>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">

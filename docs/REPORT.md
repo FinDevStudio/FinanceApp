@@ -5,10 +5,15 @@
 | Feature | Where | State |
 |---|---|---|
 | Mutual fund NAV and multi-year charts | `/funds`, `/funds/[code]` | Charts work now |
+| ETF scheme explorer and detail pages | `/etfs`, `/etfs/[code]` | Uses AMFI scheme facts and available fund portfolio/NAV records; trading metrics are unavailable |
+| Public mutual fund overlap | `/overlap` | Public; uses uploaded holdings snapshots, with scheme-level reporting dates and source links |
+| Private watchlist | `/watchlist`, save from a fund page | Supabase row-level security restricts rows to their owner |
 | Email alerts: target price, % drop, daily/weekly/monthly | on fund and gold pages, list at `/alerts` | Working: a daily gold alert arrived by email |
 | Gold, 24K and 22K, all-India, five readings a day | `/gold` | Working; history builds with each fetch |
 | Gold mutual funds and ETFs | `/gold-funds` | Works now (125 options) |
-| IPO tracker | `/ipo`, editing at `/ipo/admin` | Ready; no IPOs entered yet |
+| IPO tracker | `/ipo`, editing at `/admin/ipo` | Uses NSE/BSE public exchange sources; GMP is a separate optional IPO Guru feed |
+| Learning centre | `/learn`, editing at `/admin/learn` | Published articles are public; drafts/review items are admin-only |
+| Article-related YouTube videos | article pages | Server-side API and persistent cache are implemented; add `YOUTUBE_API_KEY` to enable results |
 | New landing page sections | `/` | Works now |
 
 ## Sources, limits and timing (Indian time)
@@ -18,7 +23,9 @@
 | NAV for every fund | AMFI daily file | none published | 10:30 am, 11:30 pm |
 | Past NAV | mfapi.in | no number published | on chart views (reused for 6 hours), and once per tracked fund |
 | Gold | gold-api.com | 6 requests a second | 9:00, 11:30, 14:00, 17:00, 20:00 |
-| IPOs | ipoalerts.in | 25 a day, 6 a minute, 1 IPO each | 10:00, 12:30, 15:00, 18:00 (up to 6 requests each) |
+| IPOs | NSE public feeds and BSE public issue pages | Exchange request limits apply | 10:00, 12:30, 15:00, 18:00 |
+| Grey-market premium | IPO Guru, only when configured | Provider plan/terms apply; unofficial | Configured separately from IPO listing ingestion |
+| News | GDELT | Provider rate limits apply | Hourly when scheduled |
 | Email | your Gmail | about 500 recipients a day | right after NAV and gold fetches, one email per person per run |
 
 Daily history is stored only for gold funds and funds someone has an alert on, to stay inside Supabase's 500 MB.
@@ -29,16 +36,15 @@ With `LOCAL_SCHEDULER=on` in `.env`, the app runs the jobs itself at the times a
 A time missed while the laptop slept or the app was closed is run once afterwards. Past gold readings cannot be recovered.
 It also loads past prices for tracked funds, every half hour. This is for your own use; customers need a deployed app.
 
-## Different from what you asked
+## Known limitations
 
 1. **Gold is a calculated estimate**, not a market quote: international price + 15% import duty (22K = 0.916 of 24K).
    It was about 1% above the IBJA figure seen on 7 December. GST and making charges are not included.
    IBJA publishes the real benchmark but asks pricing users to buy its API.
    If the government changes the duty, change `GOLD_IMPORT_DUTY_PERCENT`.
-2. **QIB, NII and retail figures must be typed in** at `/ipo/admin`. I found no free source I could use commercially.
-   ipoalerts gives only the overall figure.
-3. **Rumoured price (grey market premium) must also be typed in.** It shows only when you enter one, labelled unofficial.
-4. **Upcoming IPOs may need typing in.** ipoalerts' pricing page says the free plan lists open issues only.
+2. **Overlap holdings must be published to Supabase.** Run `npm run holdings -- YYYY-MM`, then `npm run holdings:publish -- YYYY-MM`; local JSON is only a development fallback. Apply the current migrations first.
+3. **Stock and general ETF company research pages are not implemented yet.** The existing stock table is used for holdings joins, not company fundamentals. No verified stock-data provider is configured.
+4. **YouTube results need `YOUTUBE_API_KEY`.** The learning centre remains article-first; article admins configure search phrases and cached results appear only when a key is set.
 
 ## Before you launch commercially
 
@@ -57,9 +63,9 @@ It also loads past prices for tracked funds, every half hour. This is for your o
 
 ## Setup (steps 1 to 3 are done)
 
-1. In the Supabase SQL editor, run `supabase/migrations/202612080001_trackers.sql`. It only adds things.
+1. Apply every migration in `supabase/migrations` in filename order, including the latest holdings and learning-centre migrations.
 2. Add to `.env` (see `.env.example`): `CRON_SECRET`, `SMTP_USER`, `SMTP_PASSWORD`, and `ADMIN_EMAILS`.
-   IPO ingestion now reads public NSE/BSE sources and does not require an `IPOALERTS_API_KEY`.
+   IPO ingestion reads public NSE/BSE sources and does not require an `IPOALERTS_API_KEY`.
    Set `LOCAL_SCHEDULER=on` and restart `npm run dev` if you want scheduled local updates.
 3. Check email with `npm run job -- email`. Load data: `npm run job -- nav`, then `npm run job -- gold`, then `npm run job -- backfill`.
    Backfill does 8 funds a run, so all gold funds take about 17 runs (about 8 hours once scheduled).
@@ -68,10 +74,9 @@ It also loads past prices for tracked funds, every half hour. This is for your o
 
 The `nav` job also corrects fund houses that are wrong in the saved data (for example 360 ONE shown under WhiteOak).
 
-## Removed
+## Historical rebuild note
 
-Fund comparison and overlap, holdings import, stock moves, rolling returns, fee calculator, all Python scripts
-and both GitHub workflows. Old database tables and migrations were left in place.
+Earlier notes below described functionality removed during a prior rebuild. The current repository contains overlap calculations, a local holdings importer, portfolio analysis helpers, and CAS parsing groundwork. Deployed overlap data now requires publishing holdings snapshots to Supabase.
 
 To get old code back:
 - your friend's original: branch `Ratchan`
@@ -96,3 +101,15 @@ To get old code back:
 - The IPO fetch has not run against ipoalerts (no key yet), so its field mapping follows their documentation only.
 - IPO editing at `/ipo/admin` has not been clicked through.
 - `supabase/schedule.sql` needs a deployed app, so it has not run.
+
+## Credit card centre
+
+The public `/credit-cards` section includes a filtered directory, individual card pages, comparison of two to four cards, a spending finder, an alternatives finder, a reward calculator and an eleven-guide learning centre. Public research pages do not require login. Admin editing lives at `/admin/credit-cards` and is restricted to accounts whose Supabase `app_metadata.role` is `admin`.
+
+The ingestion job reads CardAdvisor's `cards.json`, `lounges.json` and `changes.json` open datasets. CardAdvisor states a CC BY 4.0 licence and requests attribution; public pages link to its open dataset. Its open catalogue has useful baseline fields, but does not provide complete issuer terms, all category exclusions, or the detailed conditions behind every benefit. Those fields remain unknown until a source is attached and verified. The dataset's `lastVerified` field is treated as a provider change stamp, not an issuer verification date. The API's detailed reviewed data requires a separate key; no API key is required for the open files.
+
+The finder uses the published cash-equivalent reward rates, but does not stack base and accelerated rates. It excludes rewards with caps or merchant limits when the open source does not state enough to calculate the amount, and labels the estimate partial. Unknown fees remain unknown. No live issuer scraping or PDF extraction is claimed; issuer sources and fact edits are available in the admin workflow. Before publication, confirm CardAdvisor licence/attribution remains current and verify terms directly with the issuing bank.
+
+To initialize a deployment: apply `supabase/migrations/202612100006_credit_card_intelligence.sql`, deploy the app, configure `APP_URL` and `CRON_SECRET`, then run `npm run job -- credit_cards --dry` against the running app. If the dry run reports the source catalogue and metadata successfully, run `npm run job -- credit_cards` once to populate the public directory. The daily job is scheduled in `supabase/schedule.sql`; that schedule file must be pointed to the deployed app and applied separately. The migration and source import have not been applied to the configured Supabase project from this workspace.
+
+Credit card checks: `npm run typecheck`, `npm test` and `npm run build`. Tests cover estimate caps/unknown fees and CardAdvisor dataset validation; they do not replace validating the records returned by a real Supabase import.

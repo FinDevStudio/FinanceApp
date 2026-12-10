@@ -11,6 +11,7 @@ export const ADMIN_JOBS = [
   ["ipo", "IPO dates and subscriptions", "4 times a day"],
   ["ipo_gmp", "Grey market rumours", "9 times a day"],
   ["news", "News headlines", "Hourly"],
+  ["credit_cards", "Credit card facts, rewards and lounge access", "Daily; CardAdvisor open dataset"],
   ["reminders", "IPO reminder emails", "Every minute, recorded when sent"],
 ] as const;
 

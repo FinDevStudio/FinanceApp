@@ -27,8 +27,10 @@ export async function middleware(request: NextRequest) {
     },
   });
   const { data } = await db.auth.getUser();
-  if (!data.user && (path.startsWith("/dashboard") || path.startsWith("/admin"))) {
-    return NextResponse.redirect(new URL("/login", request.url));
+  if (!data.user && (path.startsWith("/dashboard") || path.startsWith("/admin") || path.startsWith("/watchlist"))) {
+    const login = new URL("/login", request.url);
+    login.searchParams.set("next", `${path}${request.nextUrl.search}`);
+    return NextResponse.redirect(login);
   }
   return response;
 }

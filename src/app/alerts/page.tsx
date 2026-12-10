@@ -5,6 +5,7 @@ import { PageShell } from "@/components/page-shell";
 import { useUser } from "@/components/use-user";
 import { indiaTime, money } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
+import { SignInPrompt } from "@/components/sign-in-prompt";
 
 type Rule = { id: string; asset: string; kind: string; target: number | null; percent: number | null; every_days: number | null; active: boolean; scheme: { scheme_code: number; scheme_name: string; plan_type: string | null; option_type: string | null } | null };
 type Sent = { id: string; message: string; status: string; created_at: string };
@@ -45,7 +46,7 @@ export default function Alerts() {
     <PageShell title="Your alerts" intro="Everything we will email you about. Set new ones on any fund page or on the gold page.">
       {error && <p role="alert" className="panel mb-4 p-4 text-sm">{error}</p>}
       {email === null ? (
-        <section className="panel max-w-md p-6"><p className="text-sm">Sign in to see your alerts.</p><Link href="/login" className="btn-primary mt-4">Sign in</Link></section>
+        <section className="panel max-w-md p-6"><p className="text-sm">Sign in to see your alerts.</p><div className="mt-4"><SignInPrompt returnTo="/alerts" label="Sign in or create account" description="Create a free account to manage personal price alerts and review your sent notifications." /></div></section>
       ) : (
         <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr] lg:items-start">
           <section className="panel p-2">

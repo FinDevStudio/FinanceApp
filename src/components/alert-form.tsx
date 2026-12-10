@@ -1,9 +1,11 @@
 "use client";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { FormEvent, useState } from "react";
 import type { AlertKind } from "@/lib/core/alerts";
 import { money } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
+import { SignInPrompt } from "@/components/sign-in-prompt";
 import { useUser } from "./use-user";
 
 type Props =
@@ -18,6 +20,7 @@ const KINDS: [AlertKind, string][] = [
 ];
 
 export function AlertForm(props: Props) {
+  const path = usePathname();
   const email = useUser();
   const [karat, setKarat] = useState<"gold_24k" | "gold_22k">("gold_24k");
   const [kind, setKind] = useState<AlertKind>("below");
@@ -50,7 +53,7 @@ export function AlertForm(props: Props) {
       {email === null ? (
         <>
           <p className="mt-2 text-sm text-muted">Sign in to set price alerts.</p>
-          <Link href="/login" className="btn-primary mt-4">Sign in</Link>
+          <div className="mt-4"><SignInPrompt returnTo={path} label="Sign in or create account" description="Create a free account to receive personalised fund and gold price alerts." /></div>
         </>
       ) : (
         <form onSubmit={save} className="mt-4 space-y-4">

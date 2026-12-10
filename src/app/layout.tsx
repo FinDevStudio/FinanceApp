@@ -7,8 +7,11 @@ import "./globals.css";
 const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo" });
 
 export const metadata: Metadata = {
-  title: "Fundscope: track Indian funds, gold and IPOs",
-  description: "Mutual fund price history, gold rates, IPO dates and email alerts.",
+  metadataBase: process.env.APP_URL ? new URL(process.env.APP_URL) : undefined,
+  title: { default: "Fundscope: Indian investment research and learning", template: "%s | Fundscope" },
+  description: "Research Indian mutual funds, portfolio overlap, gold, IPOs and financial concepts with clear data sources.",
+  openGraph: { type: "website", siteName: "Fundscope", title: "Fundscope: Indian investment research and learning", description: "Explore investment research and learn the concepts behind it." },
+  twitter: { card: "summary", title: "Fundscope: Indian investment research and learning", description: "Explore investment research and learn the concepts behind it." },
 };
 
 // Runs before the page is painted, so a dark-theme visitor never sees a white flash.
