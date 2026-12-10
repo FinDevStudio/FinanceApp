@@ -4,26 +4,71 @@ import { IpoCard } from "@/components/ipo-card";
 import { stage, type IpoStage } from "@/lib/core/ipo";
 import type { Ipo } from "@/lib/market";
 
-const GROUPS:[IpoStage,string,string][]=[
-  ["upcoming","Upcoming","No announced issues are in the saved data."],["open","Open now","No IPOs are currently accepting applications."],
-  ["closed","Closed","No recently closed issues are in the saved data."],["awaiting_listing","Awaiting listing","No closed issues are awaiting confirmed listing in the saved data."],
-  ["recently_listed","Recently listed","No exchange-confirmed listings from the last 30 days."],["historical","Historical","No exchange-confirmed historical listings are in the saved data."],
-  ["cancelled","Cancelled","No cancelled issues in the saved data."],["withdrawn","Withdrawn","No withdrawn issues in the saved data."],
+type Tab = "open" | "upcoming" | "closed" | "listed" | "calendar";
+
+const TABS: { key: Tab; label: string; stages: IpoStage[]; empty: string }[] = [
+  { key: "open", label: "Open", stages: ["open"], empty: "No IPO is accepting applications right now." },
+  { key: "upcoming", label: "Upcoming", stages: ["upcoming"], empty: "No upcoming IPOs have been announced." },
+  { key: "closed", label: "Closed", stages: ["closed", "awaiting_listing", "withdrawn", "cancelled"], empty: "No closed IPOs are waiting to list." },
+  { key: "listed", label: "Listed", stages: ["recently_listed", "historical"], empty: "No listed IPOs in our records yet." },
+  { key: "calendar", label: "Calendar", stages: [], empty: "No dated IPO events." },
 ];
-type View="lifecycle"|"calendar";
-export function IpoExplorer({ipos}:{ipos:Ipo[]}){
-  const [query,setQuery]=useState(""),[board,setBoard]=useState("all"),[view,setView]=useState<View>("lifecycle");
-  const filtered=useMemo(()=>ipos.filter(i=>(board==="all"||i.kind===board)&&i.name.toLowerCase().includes(query.trim().toLowerCase())),[ipos,board,query]);
-  const events=useMemo(()=>filtered.flatMap(ipo=>[
-    {date:ipo.open_date,event:"Opens",ipo},{date:ipo.close_date,event:"Closes",ipo},{date:ipo.allotment_date,event:"Allotment",ipo},{date:ipo.listing_date,event:"Expected listing",ipo},
-  ]).filter((x):x is {date:string;event:string;ipo:Ipo}=>Boolean(x.date)).sort((a,b)=>a.date.localeCompare(b.date)),[filtered]);
-  if(!ipos.length)return <section className="panel p-6"><h2 className="text-2xl font-bold">No IPO data has been loaded</h2><p className="mt-2 max-w-3xl text-sm text-muted">This page displays issues saved in Supabase; opening the page does not fetch exchange data. Run the IPO ingestion job and check its result before refreshing this page.</p><ol className="mt-4 list-decimal space-y-2 pl-5 text-sm"><li>Apply the database migration with <code>supabase db push</code>.</li><li>For local development, set <code>LOCAL_SCHEDULER=on</code>, restart the app, or run <code>npm run job -- ipo</code> while the app is running and <code>CRON_SECRET</code> is configured.</li><li>For deployment, configure the IPO jobs in <code>supabase/schedule.sql</code> with your app URL and cron secret.</li></ol><p className="mt-4 text-xs text-muted">If the job reports an NSE or BSE source error, ingestion could not retrieve usable exchange records; the tracker intentionally does not show fabricated sample issues.</p></section>;
-  return <>
-    <div className="panel mb-7 grid gap-3 p-4 md:grid-cols-[1fr_auto_auto] md:items-end">
-      <label className="text-xs font-semibold text-muted">Search company<input className="field mt-1" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Company name"/></label>
-      <label className="text-xs font-semibold text-muted">Issue board<select className="field mt-1" value={board} onChange={e=>setBoard(e.target.value)}><option value="all">Mainboard + SME</option><option value="Mainboard">Mainboard</option><option value="SME">SME</option></select></label>
-      <div className="flex gap-2"><button className={`btn ${view==="lifecycle"?"bg-brand text-white":"border border-line"}`} onClick={()=>setView("lifecycle")}>Lifecycle</button><button className={`btn ${view==="calendar"?"bg-brand text-white":"border border-line"}`} onClick={()=>setView("calendar")}>Calendar</button></div>
-    </div>
-    {view==="calendar"?<section className="panel p-5"><h2 className="text-2xl font-bold">IPO event calendar</h2><p className="mt-1 text-sm text-muted">Dates are tentative unless confirmed by an exchange source.</p>{events.length?<div className="mt-4 divide-y divide-line">{events.map((event,i)=><article key={`${event.ipo.id}-${event.event}-${i}`} className="grid gap-1 py-3 sm:grid-cols-[9rem_10rem_1fr_auto] sm:items-center"><time className="font-semibold tabular-nums">{new Date(`${event.date}T00:00:00+05:30`).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric",timeZone:"Asia/Kolkata"})}</time><span className="text-sm text-muted">{event.event}</span><span className="font-semibold">{event.ipo.name}</span><span className="w-fit rounded-full bg-canvas px-2 py-1 text-xs">{event.ipo.kind} - {event.ipo.source_status??"unknown freshness"}</span></article>)}</div>:<p className="mt-4 text-sm text-muted">No dated IPO events match these filters.</p>}</section>:<div className="space-y-10">{GROUPS.map(([key,title,empty])=>{const rows=filtered.filter(i=>stage(i)===key).slice(0,key==="historical"?100:30);return <section id={`ipo-${key}`} key={key} className="scroll-mt-6"><h2 className="mb-4 text-3xl font-bold">{title}<span className="ml-2 align-middle font-sans text-sm font-medium text-muted">{rows.length}</span></h2>{rows.length?<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{rows.map(ipo=><IpoCard key={ipo.id} ipo={ipo}/>)}</div>:<p className="text-sm text-muted">{query||board!=="all"?"No matching issues.":empty}</p>}</section>})}</div>}
-  </>;
+
+const order: Partial<Record<Tab, (a: Ipo, b: Ipo) => number>> = {
+  open: (a, b) => (a.close_date ?? "9").localeCompare(b.close_date ?? "9"),
+  upcoming: (a, b) => (a.open_date ?? "9").localeCompare(b.open_date ?? "9"),
+  closed: (a, b) => (b.close_date ?? "").localeCompare(a.close_date ?? ""),
+  listed: (a, b) => (b.listing_date ?? "").localeCompare(a.listing_date ?? ""),
+};
+
+export function IpoExplorer({ ipos }: { ipos: Ipo[] }) {
+  const [tab, setTab] = useState<Tab>(() => (ipos.some((i) => stage(i) === "open") ? "open" : "upcoming"));
+  const [query, setQuery] = useState("");
+  const [board, setBoard] = useState("all");
+  const filtered = useMemo(() => ipos.filter((i) => (board === "all" || i.kind === board) && i.name.toLowerCase().includes(query.trim().toLowerCase())), [ipos, board, query]);
+  const groups = useMemo(() => Object.fromEntries(TABS.map((t) => [t.key, filtered.filter((i) => t.stages.includes(stage(i))).sort(order[t.key])])) as Record<Tab, Ipo[]>, [filtered]);
+  const events = useMemo(() => {
+    const from = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+    return filtered.flatMap((ipo) => ([["Opens", ipo.open_date], ["Closes", ipo.close_date], ["Allotment", ipo.allotment_date], ["Listing", ipo.listing_date]] as const)
+      .flatMap(([event, date]) => (date && date >= from ? [{ date, event, ipo }] : []))).sort((a, b) => a.date.localeCompare(b.date));
+  }, [filtered]);
+
+  if (!ipos.length) return <section className="panel p-6"><h2 className="text-xl">No IPOs loaded yet</h2><p className="mt-2 text-sm text-muted">They appear here after the next IPO update.</p></section>;
+
+  const current = TABS.find((t) => t.key === tab)!;
+  return (
+    <>
+      <div className="panel mb-5 flex flex-wrap items-center gap-3 p-3">
+        <div role="group" aria-label="IPO list" className="flex flex-wrap gap-1">
+          {TABS.map((t) => (
+            <button key={t.key} type="button" aria-pressed={tab === t.key} onClick={() => setTab(t.key)}
+              className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === t.key ? "bg-ink text-canvas" : "text-muted hover:text-ink"}`}>
+              {t.label}{t.key !== "calendar" && <span className="ml-1.5 opacity-70">{groups[t.key].length}</span>}
+            </button>
+          ))}
+        </div>
+        <input aria-label="Search company" className="field min-w-40 flex-1 py-2" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search company" />
+        <select aria-label="Board" className="field w-auto py-2" value={board} onChange={(e) => setBoard(e.target.value)}>
+          <option value="all">Mainboard and SME</option><option value="Mainboard">Mainboard</option><option value="SME">SME</option>
+        </select>
+      </div>
+
+      {tab === "calendar" ? (
+        <section className="panel divide-y divide-line px-5">
+          {!events.length && <p className="py-5 text-sm text-muted">{current.empty}</p>}
+          {events.map((e, i) => (
+            <div key={`${e.ipo.id}-${e.event}-${i}`} className="grid grid-cols-[6rem_1fr_auto] items-center gap-3 py-3 text-sm">
+              <time className="font-bold tabular-nums">{new Date(`${e.date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</time>
+              <span className="min-w-0 font-semibold">{e.ipo.name}</span>
+              <span className="text-muted">{e.event}</span>
+            </div>
+          ))}
+        </section>
+      ) : groups[tab].length ? (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{groups[tab].slice(0, 60).map((ipo) => <IpoCard key={ipo.id} ipo={ipo} />)}</div>
+      ) : (
+        <p className="panel p-6 text-sm text-muted">{query || board !== "all" ? "Nothing matches." : current.empty}</p>
+      )}
+    </>
+  );
 }

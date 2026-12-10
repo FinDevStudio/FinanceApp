@@ -1,72 +1,38 @@
-export type FinancialNews = {
-  id: string;
-  headline: string;
-  summary: string | null;
-  source: string | null;
-  publishedAt: string;
-  category: string;
-  image: string | null;
-  url: string;
-};
-
+export type Region = "india" | "world";
+export type FinancialNews = { headline: string; source: string | null; publishedAt: string; image: string | null; url: string };
 export type NewsFeed = { articles: FinancialNews[]; refreshedAt: string };
 
-type GNewsArticle = {
-  description?: unknown; id?: unknown; image?: unknown; publishedAt?: unknown;
-  source?: unknown; title?: unknown; url?: unknown;
-};
+const FINANCIAL_TERMS = /\b(financ\w*|market\w*|stock\w*|share\w*|equit\w*|invest\w*|funds?|etfs?|ipo|nse|bse|sensex|nifty|rupee|rbi|reserve bank|bank\w*|econom\w*|inflation|gdp|bonds?|yields?|earnings|results|dividend|merger|acquisition|gold|crude|oil|fed|nasdaq|dow|forex|currency|rates?)\b/i;
 
-const FINANCIAL_TERMS = /\b(financ\w*|market\w*|stock\w*|share\w*|equity|equities|invest\w*|fund\w*|etf\w*|ipo|nse|bse|sensex|nifty|rupee|rbi|reserve bank|bank\w*|econom\w*|inflation|gdp|bond\w*|yield\w*|earnings|quarterly results|dividend|merger|acquisition|takeover|commodit\w*|crude oil|gold price|central bank|fed rate|nasdaq|dow jones|s\&p 500|forex|currency|bitcoin|ethereum|crypto)\b/i;
-const INDIA_TERMS = /\b(india|indian|nse|bse|sensex|nifty|rupee|rbi|reserve bank|sebi|mumbai|delhi|adani|ambani|reliance|tata|infosys|hdfc|icici|sbi|bharat)\b/i;
-const CRYPTO_TERMS = /\b(crypto|cryptocurrency|bitcoin|ethereum)\b/i;
-const FOREX_TERMS = /\b(forex|currency|currencies|exchange rate)\b/i;
-const CORPORATE_ACTION_TERMS = /\b(merger|acquisition|takeover)\b/i;
+const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
 
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
-function safeUrl(value: unknown): string | null {
-  const raw = text(value);
-  if (!raw) return null;
+function webUrl(value: unknown): string | null {
   try {
-    const url = new URL(raw);
+    const url = new URL(text(value) ?? "");
     return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
   } catch { return null; }
 }
 
-function normalizeHeadline(value: string) {
-  return value.normalize("NFKD").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** GDELT writes times as 20261210T041500Z, and puts spaces before punctuation. */
+export function normalizeGdelt(payload: unknown, limit = 24): FinancialNews[] {
+  const rows = (payload as { articles?: unknown } | null)?.articles;
+  if (!Array.isArray(rows)) return [];
+  const unique = new Map<string, FinancialNews>();
+  for (const row of rows as Record<string, unknown>[]) {
+    const headline = text(row?.title)?.replace(/\s+([,.:;!?%)])/g, "$1").replace(/([(₹$])\s+/g, "$1").replace(/(\d)\s*([.,])\s+(\d)/g, "$1$2$3");
+    const url = webUrl(row?.url);
+    const when = text(row?.seendate)?.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z");
+    const time = when ? Date.parse(when) : NaN;
+    if (!headline || !url || !Number.isFinite(time) || !FINANCIAL_TERMS.test(headline)) continue;
+    // The same story is often carried by several sites.
+    const key = headline.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 60);
+    if (!key || unique.has(key)) continue;
+    unique.set(key, { headline, url, publishedAt: new Date(time).toISOString(), source: text(row.domain)?.replace(/^www\./, "") ?? null, image: webUrl(row.socialimage) });
+  }
+  return [...unique.values()].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0, limit);
 }
 
-export function normalizeGNewsArticles(payload: unknown): FinancialNews[] {
-  if (!payload || typeof payload !== "object" || !Array.isArray((payload as { articles?: unknown }).articles)) return [];
-  const unique = new Map<string, FinancialNews>();
-  const urls = new Set<string>();
-  for (const value of (payload as { articles: GNewsArticle[] }).articles) {
-    if (!value || typeof value !== "object") continue;
-    const headline = text(value.title);
-    const url = safeUrl(value.url);
-    const publishedAt = text(value.publishedAt);
-    const publishedMs = publishedAt ? Date.parse(publishedAt) : NaN;
-    if (!headline || !url || !Number.isFinite(publishedMs) || publishedMs <= 0) continue;
-    const description = text(value.description);
-    const context = `${headline} ${description ?? ""}`;
-    if (!FINANCIAL_TERMS.test(context)) continue;
-    const normalized = normalizeHeadline(headline);
-    if (!normalized) continue;
-    const urlKey = url.toLocaleLowerCase();
-    if (urls.has(urlKey) || unique.has(normalized)) continue;
-    const source = value.source && typeof value.source === "object" ? text((value.source as { name?: unknown }).name) : null;
-    const article: FinancialNews = {
-      id: String(typeof value.id === "number" || typeof value.id === "string" ? value.id : url),
-      headline, url, publishedAt: new Date(publishedMs).toISOString(),
-      summary: description, source,
-      category: INDIA_TERMS.test(context) ? "India markets" : CORPORATE_ACTION_TERMS.test(context) ? "Corporate actions" : FOREX_TERMS.test(context) ? "Currencies" : CRYPTO_TERMS.test(context) ? "Digital assets" : "Global markets",
-      image: safeUrl(value.image),
-    };
-    unique.set(normalized, article);
-    urls.add(urlKey);
-  }
-  return [...unique.values()].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0, 10);
-}
+// The last good headlines, kept in memory in case the database has none.
+const store = globalThis as typeof globalThis & { fundscopeNews?: Partial<Record<Region, NewsFeed>> };
+export const keepNews = (region: Region, articles: FinancialNews[]) => { (store.fundscopeNews ??= {})[region] = { articles, refreshedAt: new Date().toISOString() }; };
+export const keptNews = (region: Region) => store.fundscopeNews?.[region];

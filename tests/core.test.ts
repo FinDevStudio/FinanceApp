@@ -12,7 +12,10 @@ import { calculateXirr, classifyCasTransaction, holdingReturns, matchAmfiScheme,
 import { CasPdfError, extractCasPdf } from "../src/lib/cas/pdf.ts";
 import { enrichNseIpos, normalizeExchangeRow, parseNseCategories } from "../src/lib/jobs/sources.ts";
 import { matchGmp, parseGmpPayload } from "../src/lib/jobs/gmp.ts";
-import { normalizeGNewsArticles } from "../src/lib/news-normalize.ts";
+import { normalizeGdelt } from "../src/lib/news-normalize.ts";
+import { dueReminder, reminderLine } from "../src/lib/core/reminders.ts";
+import { isAdminUser } from "../src/lib/core/roles.ts";
+import { dutyOn, oneADay } from "../src/lib/core/gold.ts";
 
 function textPdf(text: string) {
   const body = `BT /F1 12 Tf 72 720 Td (${text.replace(/[()\\]/g, "\\$&")}) Tj ET`;
@@ -366,22 +369,43 @@ test("a company with Future in its name is a share, not a futures contract", () 
   assert.equal(type("Bharti Airtel Ltd.", "Index / Stock Futures"), "Derivative");
 });
 
-test("GNews articles are validated, relevant, deduplicated, newest first and capped at ten", () => {
-  const base = { source: { name: "Example" }, description: "Market update", image: "https://img.example/a.jpg" };
-  const rows = [
-    { ...base, id: 1, publishedAt: "2026-12-09T10:00:00Z", title: "RBI policy moves markets", url: "https://news.example/a" },
-    { ...base, id: 2, publishedAt: "2026-12-09T09:59:00Z", title: "RBI policy moves markets!", url: "https://news.example/b" },
-    { ...base, id: 3, publishedAt: "2026-12-09T09:58:00Z", title: "Local weather forecast", url: "https://news.example/c", description: "A local forecast." },
-    { ...base, id: 4, publishedAt: "2026-12-09T09:57:00Z", title: "NSE company earnings", url: "javascript:alert(1)" },
-    ...Array.from({ length: 9 }, (_, index) => ({ ...base, id: 10 + index, publishedAt: `2026-12-09T09:${String(50 + index).padStart(2, "0")}:00Z`, title: `India financial market update ${index}`, url: `https://news.example/${10 + index}` })),
-  ];
-  const articles = normalizeGNewsArticles({ totalArticles: rows.length, articles: rows });
-  const malformed = normalizeGNewsArticles({ articles: [{ title: "Nifty rises", url: "https://news.example/x", publishedAt: "bad date", source: { name: "Example" } }] });
-  assert.equal(articles.length, 10);
-  assert.equal(articles[0].headline, "RBI policy moves markets");
-  assert.equal(articles.some(article => article.headline.includes("weather")), false);
-  assert.equal(articles.some(article => article.url.startsWith("javascript:")), false);
-  assert.equal(articles.filter(article => article.headline.startsWith("RBI policy")).length, 1);
-  assert.equal(articles[0].category, "India markets");
-  assert.equal(malformed.length, 0);
+test("GDELT headlines are cleaned, finance only, deduplicated and newest first", () => {
+  const article = (title: string, seendate: string, url: string) => ({ title, seendate, url, domain: "www.example.com", socialimage: "" });
+  const articles = normalizeGdelt({ articles: [
+    article("Sensex rises 1 . 5 % as banks rally", "20261209T100000Z", "https://news.example/a"),
+    article("Sensex rises 1.5% as banks rally!", "20261209T095900Z", "https://news.example/b"),
+    article("Local weather forecast", "20261209T095800Z", "https://news.example/c"),
+    article("Nifty ends higher", "20261209T110000Z", "https://news.example/d"),
+    article("Rupee steady", "bad date", "https://news.example/e"),
+    article("Gold price today", "20261209T090000Z", "javascript:alert(1)"),
+  ] });
+  assert.deepEqual(articles.map((a) => a.url), ["https://news.example/d", "https://news.example/a"]);
+  assert.equal(articles[1].headline, "Sensex rises 1.5% as banks rally");
+  assert.equal(articles[0].source, "example.com");
+});
+
+test("IPO closing reminders each have their own window", () => {
+  const choice = { last_day: true, two_hours: true, half_hour: true, last_day_sent_at: null, two_hours_sent_at: null, half_hour_sent_at: null };
+  const at = (time: string) => Date.parse(`2026-12-10T${time}:00+05:30`);
+  assert.equal(dueReminder(choice, "2026-12-10", at("08:59")), null);
+  assert.equal(dueReminder(choice, "2026-12-10", at("09:00")), "last_day");
+  assert.equal(dueReminder(choice, "2026-12-10", at("15:00")), "two_hours");
+  assert.equal(dueReminder(choice, "2026-12-10", at("16:30")), "half_hour");
+  assert.equal(dueReminder(choice, "2026-12-10", at("17:00")), null);
+  assert.equal(dueReminder({ ...choice, half_hour: false }, "2026-12-10", at("16:45")), null);
+  assert.equal(dueReminder({ ...choice, two_hours_sent_at: "2026-12-10T09:30:00Z" }, "2026-12-10", at("15:30")), null);
+  assert.equal(reminderLine("two_hours", "Example"), "Example IPO closes in about 2 hours (5 pm IST)");
+});
+
+test("only app_metadata makes an admin", () => {
+  assert.equal(isAdminUser({ app_metadata: { role: "admin" } }), true);
+  assert.equal(isAdminUser({ app_metadata: {}, user_metadata: { role: "admin" } } as { app_metadata: Record<string, unknown> }), false);
+  assert.equal(isAdminUser(null), false);
+});
+
+test("past gold prices use the duty of their day, one per day", () => {
+  assert.equal(dutyOn("2026-05-12"), 6);
+  assert.equal(dutyOn("2026-05-13"), 15);
+  assert.deepEqual(oneADay([{ captured_at: "2026-12-09T04:00:00Z" }, { captured_at: "2026-12-09T12:00:00Z" }, { captured_at: "2026-12-08T12:00:00Z" }]).map((r) => r.captured_at),
+    ["2026-12-08T12:00:00Z", "2026-12-09T12:00:00Z"]);
 });

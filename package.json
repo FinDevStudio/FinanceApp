@@ -9,6 +9,7 @@
     "test": "node --test tests/core.test.ts",
     "typecheck": "tsc --noEmit",
     "job": "node scripts/job.mjs",
+    "make-admin": "node scripts/make-admin.mjs",
     "holdings": "node ingestion/holdings/run.js"
   },
   "dependencies": {

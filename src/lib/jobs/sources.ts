@@ -1,4 +1,5 @@
 /** Every outside data source is called from here, so one can be swapped without touching the rest. */
+import { get as httpsGet } from "node:https";
 export const AMFI_URL = "https://portal.amfiindia.com/spages/NAVAll.txt";
 const AGENT = { "user-agent": "Fundscope/1.0" };
 
@@ -12,10 +13,62 @@ async function get(url: string, init: RequestInit & { next?: { revalidate: numbe
 export const fetchNavFile = async () => (await get(AMFI_URL, { cache: "no-store" })).text();
 
 /** gold-api.com: international spot price. Its terms allow commercial use. */
-export async function fetchGoldSpot() {
-  const body = await (await get("https://api.gold-api.com/price/XAU/INR", { cache: "no-store" })).json();
+export async function fetchGoldSpot(revalidate?: number) {
+  const body = await (await get("https://api.gold-api.com/price/XAU/INR", revalidate ? { next: { revalidate } } : { cache: "no-store" })).json();
   if (body.currency !== "INR" || typeof body.price !== "number" || !body.updatedAt) throw new Error("gold-api.com sent an unexpected reply");
   return { spot: body.price as number, updatedAt: body.updatedAt as string };
+}
+
+/**
+ * fawazahmed0/exchange-api (CC0, free for any use): the international gold price on a past day, in rupees per ounce.
+ * Returns null for the few days it does not have.
+ */
+export async function fetchGoldSpotOn(date: string) {
+  for (const url of [`https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${date}/v1/currencies/xau.min.json`, `https://${date}.currency-api.pages.dev/v1/currencies/xau.min.json`]) {
+    try {
+      const body = await (await get(url, { cache: "no-store" })).json();
+      if (body.date === date && typeof body.xau?.inr === "number") return body.xau.inr as number;
+    } catch { /* Try the mirror. */ }
+  }
+  return null;
+}
+
+/** GDELT often takes ten seconds just to connect, longer than fetch() waits, so this uses its own timeout. */
+function slowGet(url: URL, timeout: number) {
+  return new Promise<{ status: number; text: string }>((resolve, reject) => {
+    const request = httpsGet(url, { headers: AGENT, signal: AbortSignal.timeout(timeout) }, (response) => {
+      let text = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => { text += chunk; });
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, text }));
+      response.on("error", reject);
+    });
+    request.on("error", reject);
+  });
+}
+
+/**
+ * GDELT: headlines from news sites worldwide. Free for commercial use with credit.
+ * It allows one request every five seconds, so wait and try again when it says so.
+ */
+export async function fetchGdelt(region: "india" | "world", attempts = 3) {
+  const url = new URL("https://api.gdeltproject.org/api/v2/doc/doc");
+  const query = region === "india"
+    ? '(sensex OR nifty OR "stock market" OR "mutual fund" OR IPO OR rupee OR "gold price") sourcecountry:IN sourcelang:english'
+    : '("stock market" OR "wall street" OR "federal reserve" OR "oil prices" OR "global markets" OR "central bank") -sourcecountry:IN sourcelang:english';
+  for (const [key, value] of Object.entries({ query, mode: "ArtList", format: "json", maxrecords: "60", sort: "DateDesc", timespan: "2d" })) url.searchParams.set(key, value);
+  let problem = "GDELT did not answer";
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt) await new Promise((done) => setTimeout(done, 10_000));
+    try {
+      const { status, text } = await slowGet(url, 30_000);
+      if (status === 200 && text.startsWith("{")) return JSON.parse(text) as unknown;
+      problem = status === 429 ? "GDELT is rate limiting requests" : `GDELT answered ${status}`;
+    } catch (error) {
+      problem = error instanceof Error ? error.message : problem;
+    }
+  }
+  throw new Error(problem);
 }
 
 /** mfapi.in: a fund's full price history. `revalidate` lets pages reuse a recent copy. */
@@ -202,7 +255,7 @@ export async function fetchNseIpos() {
   const recentCutoff=new Date(Date.now()-120*86_400_000).toISOString().slice(0,10);
   const found:ExchangeIpo[]=[];
   const outcomes=await Promise.allSettled(urls.map(async(url)=>{const response=await exchangeFetch(url,apiHeaders);return recordArray(await response.json());}));
-  for(const [n,outcome] of outcomes.entries()){if(outcome.status==="fulfilled"){const rows=outcome.value.map((r,i)=>normalizeExchangeRow(r,"NSE",i)).filter((x):x is ExchangeIpo=>!!x);found.push(...(n===2?rows.filter(x=>x.endDate&&x.endDate>=recentCutoff):rows));}}
+  for(const [n,outcome] of outcomes.entries()){if(outcome.status==="fulfilled"){const rows=outcome.value.map((r,i)=>normalizeExchangeRow(r,"NSE",i)).filter((x):x is ExchangeIpo=>!!x);found.push(...(n===2?rows.filter(x=>x.endDate&&x.endDate>=recentCutoff).map(x=>x.listingDate&&x.listingDate<=new Date(Date.now()+330*60_000).toISOString().slice(0,10)?{...x,listingConfirmedAt:`${x.listingDate}T10:00:00+05:30`}:x):rows));}}
   if(!found.length&&outcomes.every(x=>x.status==="rejected")){throw new Error(`NSE IPO feeds failed: ${outcomes.map(x=>x.status==="rejected"?String(x.reason):"").join("; ")}`);}
   if(!found.length)throw new Error("NSE IPO feeds returned no recognizable issue records");
   if(cookies)nseSessionCookies.set(found,cookies);

@@ -1,10 +1,13 @@
 import { isGoldScheme, parseNavAll } from "@/lib/core/amfi";
-import { DEFAULT_IMPORT_DUTY_PERCENT, goldPerGram } from "@/lib/core/gold";
-import { canonicalIpoKey, fromApi, type IpoRow } from "@/lib/core/ipo";
+import { DEFAULT_IMPORT_DUTY_PERCENT, dutyOn, goldPerGram } from "@/lib/core/gold";
+import { canonicalIpoKey, fromApi, indiaToday } from "@/lib/core/ipo";
+import { fetchAll } from "@/lib/fetch-all";
+import { keepNews, normalizeGdelt } from "@/lib/news-normalize";
+import { sendDueReminders } from "./reminders";
 import { adminClient } from "@/lib/supabase/admin";
 import { runAlerts } from "./alerts";
 import { emailReady, sendAlertEmail } from "./email";
-import { AMFI_URL, enrichNseIpos, fetchBseIpos, fetchGoldSpot, fetchHistory, fetchIpoPage, fetchNavFile, fetchNseIpos } from "./sources";
+import { AMFI_URL, enrichNseIpos, fetchBseIpos, fetchGdelt, fetchGoldSpot, fetchGoldSpotOn, fetchHistory, fetchNavFile, fetchNseIpos } from "./sources";
 import { fetchGmpValues, matchGmp } from "./gmp";
 
 type Report = Record<string, unknown> & { seen: number; written: number };
@@ -41,6 +44,68 @@ async function gold(dry: boolean): Promise<Report> {
   const { error } = await db.from("gold_rates").upsert(reading, { onConflict: "source_updated_at" });
   if (error) throw error;
   return { seen: 1, written: 1, ...prices, alerts: await runAlerts(db, "gold") };
+}
+
+/** Fills in any missing day of the past year's gold prices. After the first run there is little to do. */
+async function gold_history(dry: boolean): Promise<Report> {
+  const db = adminClient();
+  const today = indiaToday();
+  const days = Array.from({ length: 366 }, (_, i) => new Date(Date.parse(today) - (i + 1) * 86_400_000).toISOString().slice(0, 10));
+  const saved = await fetchAll<{ captured_at: string }>((from, to) => db.from("gold_rates").select("captured_at").gte("captured_at", `${days.at(-1)}T00:00:00+05:30`).order("captured_at").range(from, to));
+  const have = new Set(saved.map((r) => indiaToday(new Date(r.captured_at))));
+  const missing = days.filter((d) => !have.has(d));
+  if (dry) return { seen: missing.length, written: 0 };
+
+  const duty = Number(process.env.GOLD_IMPORT_DUTY_PERCENT || DEFAULT_IMPORT_DUTY_PERCENT);
+  let written = 0;
+  for (let i = 0; i < missing.length; i += 40) {
+    const rows = (await Promise.all(missing.slice(i, i + 40).map(async (date) => {
+      const spot = await fetchGoldSpotOn(date);
+      if (spot == null) return null;
+      const at = `${date}T18:00:00+05:30`;
+      return { source_updated_at: at, captured_at: at, spot_inr_per_ounce: spot, duty_percent: dutyOn(date, duty), ...goldPerGram(spot, dutyOn(date, duty)) };
+    }))).filter((row) => row !== null);
+    if (!rows.length) continue;
+    const { error } = await db.from("gold_rates").upsert(rows, { onConflict: "source_updated_at", ignoreDuplicates: true });
+    if (error) throw error;
+    written += rows.length;
+  }
+  return { seen: missing.length, written };
+}
+
+/** Indian and world market headlines. Old ones are cleared after a week. */
+async function news(dry: boolean): Promise<Report> {
+  let seen = 0, written = 0;
+  const problems: string[] = [];
+  for (const region of ["india", "world"] as const) {
+    try {
+      const articles = normalizeGdelt(await fetchGdelt(region));
+      seen += articles.length;
+      if (dry || !articles.length) continue;
+      keepNews(region, articles);
+      const now = new Date().toISOString();
+      const { error } = await adminClient().from("news_articles").upsert(
+        articles.map((a) => ({ region, url: a.url, headline: a.headline, source: a.source, image: a.image, published_at: a.publishedAt, fetched_at: now })),
+        { onConflict: "region,url" });
+      if (error) throw new Error(error.message);
+      written += articles.length;
+    } catch (problem) {
+      problems.push(`${region}: ${problem instanceof Error ? problem.message : "failed"}`);
+    }
+    // GDELT allows one request every five seconds.
+    await new Promise((done) => setTimeout(done, 6_000));
+  }
+  if (problems.length === 2) throw new Error(problems.join("; "));
+  if (!dry) await adminClient().from("news_articles").delete().lt("published_at", new Date(Date.now() - 7 * 86_400_000).toISOString());
+  return { seen, written, problems };
+}
+
+/** IPO closing reminders. */
+async function reminders(dry: boolean): Promise<Report> {
+  if (dry) return { seen: 0, written: 0 };
+  const result = await sendDueReminders(adminClient());
+  if (result.failed && !result.emails) throw new Error(`${result.failed} reminder email(s) could not be sent`);
+  return { seen: result.due, written: result.emails, failed: result.failed };
 }
 
 /** Official exchange feeds are primary. If one exchange is unavailable, rows
@@ -170,22 +235,35 @@ async function email(dry: boolean): Promise<Report> {
   return { seen: 1, written: 1, sentTo: process.env.SMTP_USER };
 }
 
-export const JOBS = { nav, gold, ipo, ipo_gmp, backfill, email } as const;
+export const JOBS = { nav, gold, gold_history, ipo, ipo_gmp, news, reminders, backfill, email } as const;
 export type JobName = keyof typeof JOBS;
+
+const SOURCES: Record<JobName, string> = {
+  nav: AMFI_URL, gold: "gold-api.com", gold_history: "fawazahmed0/exchange-api", ipo: "NSE/BSE official public issue feeds", ipo_gmp: "IPO Guru",
+  news: "GDELT", reminders: "smtp", backfill: "mfapi.in", email: "smtp",
+};
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : (error as { message?: string })?.message ?? "Job failed");
 
 /** Runs a job and records the result. A dry run only reads from the source and saves nothing. */
 export async function runJob(name: JobName, dry: boolean): Promise<Report> {
   if (dry) return JOBS[name](true);
   const db = adminClient();
-  const source = { nav: AMFI_URL, gold: "gold-api.com", ipo: "NSE/BSE official public issue feeds", ipo_gmp:"IPO Guru", backfill: "mfapi.in", email: "smtp" }[name];
-  const log = await db.from("data_ingestion_logs").insert({ source, job_name: name, status: "running" }).select("id").single();
-  const finish = (fields: object) => log.data && db.from("data_ingestion_logs").update({ ...fields, completed_at: new Date().toISOString() }).eq("id", log.data.id);
+  // Reminders are checked every minute, so only runs that did something are recorded.
+  const quiet = name === "reminders";
+  const startedAt = new Date().toISOString();
+  const log = quiet ? null : await db.from("data_ingestion_logs").insert({ source: SOURCES[name], job_name: name, status: "running" }).select("id").single();
+  const finish = async (fields: Record<string, unknown>) => {
+    const done = { ...fields, completed_at: new Date().toISOString() };
+    if (log?.data) await db.from("data_ingestion_logs").update(done).eq("id", log.data.id);
+    else if (quiet) await db.from("data_ingestion_logs").insert({ source: SOURCES[name], job_name: name, started_at: startedAt, ...done });
+  };
   try {
     const report = await JOBS[name](false);
-    await finish({ status: "succeeded", records_seen: report.seen, records_written: report.written });
+    if (!quiet || report.written) await finish({ status: "succeeded", records_seen: report.seen, records_written: report.written });
     return report;
   } catch (error) {
-    const message = error instanceof Error ? error.message : (error as { message?: string })?.message ?? "Job failed";
+    const message = messageOf(error);
     await finish({ status: "failed", error_message: message.slice(0, 500) });
     throw new Error(message);
   }

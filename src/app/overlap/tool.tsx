@@ -35,7 +35,6 @@ export function OverlapTool({ choices, first, second, month }: { choices: Choice
       <div className="flex gap-2"><input className="field" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search and add another fund" aria-label="Search funds to add" /></div>
       {results.length > 0 && <ul className="panel max-h-72 overflow-auto">{results.map(c => <li key={c.id}><button disabled={!c.available} className="w-full p-2 text-left text-sm enabled:hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-50" onClick={() => add(c)}><span className="block">{c.parentName}</span><span className="block text-xs text-muted">{c.houseName} · {c.plan} · {c.option} · {c.category} · AMFI {c.code}{c.available ? " · Holdings available" : " · Holdings unavailable"}</span></button></li>)}</ul>}
       <p className="text-xs text-muted">Choose an exact AMFI plan and option. Each option is mapped to its fund-house monthly holdings file, which may represent multiple scheme variants together. Select 2–8 variants. Each is treated as an equal share; this is not your personal allocation.</p>
-      {selected.length < 8 && <div className="flex gap-2">{choices.filter(c => !selected.some(s => s.id === c.id)).slice(0, 6).map(c => <button key={c.id} className="text-xs text-brand" onClick={() => add(c)}>+ {c.name}</button>)}</div>}
     </section>
     {error && <p role="alert" className="panel p-5 text-sm">{error}</p>}
     {busy && <p className="text-sm text-muted">Comparing the latest available holdings…</p>}

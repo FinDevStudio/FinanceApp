@@ -5,3 +5,11 @@ export const indiaTime = (iso: string) =>
   new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export const money = (n: number, digits = 2) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+
+/** The exchanges give an issue's size as a number of shares. */
+export const issueSize = (value: string | null) => {
+  if (!value) return "Not provided";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return value;
+  return n >= 1e7 ? `${(n / 1e7).toFixed(2)} crore shares` : n >= 1e5 ? `${(n / 1e5).toFixed(2)} lakh shares` : `${n.toLocaleString("en-IN")} shares`;
+};

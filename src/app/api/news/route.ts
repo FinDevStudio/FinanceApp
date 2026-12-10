@@ -1,14 +1,13 @@
-import { NextResponse } from "next/server";
-import { getFinancialNews } from "@/lib/news";
+import { NextResponse, type NextRequest } from "next/server";
+import { getNews } from "@/lib/news";
 
-export const revalidate = 0;
+export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const region = request.nextUrl.searchParams.get("region") === "world" ? "world" : "india";
   try {
-    const feed = await getFinancialNews();
-    return NextResponse.json(feed, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json(await getNews(region), { headers: { "Cache-Control": "private, no-store" } });
   } catch {
-    const missingKey = !process.env.GNEWS_API_KEY?.trim();
-    return NextResponse.json({ error: missingKey ? "News feed is not configured." : "News feed is temporarily unavailable." }, { status: missingKey ? 503 : 502 });
+    return NextResponse.json({ error: "News is temporarily unavailable." }, { status: 502 });
   }
 }

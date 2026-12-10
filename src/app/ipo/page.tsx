@@ -8,10 +8,10 @@ export const dynamic = "force-dynamic";
 export default async function Ipos() {
   const { ipos, saved } = await getIpos();
   return (
-    <PageShell title="IPO tracker" intro="Follow public issues from announcement through exchange-confirmed listing. Figures are timestamped and may not be live.">
+    <PageShell title="IPOs" intro="Dates, subscription numbers and email reminders before an issue closes.">
       {!saved && <SetupNotice />}
-      <div className="panel mb-6 p-4 text-sm">Confirm dates, subscription figures and listing status on the exchange before acting. Expected listing dates do not confirm that trading has begun.</div>
       <IpoExplorer ipos={ipos} />
+      <p className="mt-4 text-xs text-muted">Dates and subscription figures come from NSE and BSE and can lag. Confirm on the exchange or with your broker before applying.</p>
     </PageShell>
   );
 }

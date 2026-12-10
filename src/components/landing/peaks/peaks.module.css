@@ -2,7 +2,7 @@
   --deep: #1b2128; --blue: #2b3640; --sun: #f0a63a; --paper: #f4f5f6;
   --flight: linear-gradient(#222b34, #55626f 22%, #2b3640 40%, var(--deep));
   --sky: linear-gradient(#1b2128 0%, #3d4a57 36%, #c9d2da 47%, #3a4752 56%, var(--deep) 100%);
-  --replay-bg: var(--paper); --replay-ink: var(--deep); --line: var(--blue); --grid: rgba(27, 33, 40, .1);
+  --replay-bg: var(--paper); --replay-ink: var(--deep); --trace: var(--blue); --grid: rgba(27, 33, 40, .1);
   --gold-bg: var(--sun); --gold-ink: #1f1500; --flap-bg: linear-gradient(#1f1a12 49.4%, #000 49.4% 50.6%, #29221a 50.6%); --flap-ink: var(--paper);
   --trail-bg: #e8892b; --trail-ink: #231203;
   background: var(--deep); color: #fff; overflow-x: clip;
@@ -10,7 +10,7 @@
 :global(:root[data-theme="dark"]) .page {
   --flight: linear-gradient(#07090c, #1d2630 22%, #141b22 40%, #0a0d10);
   --sky: linear-gradient(#07090c 0%, #1d2630 36%, #5c6b79 47%, #1a222a 56%, #0a0d10 100%);
-  --replay-bg: #0f1418; --replay-ink: var(--paper); --line: #f3b04c; --grid: rgba(238, 241, 243, .12);
+  --replay-bg: #0f1418; --replay-ink: var(--paper); --trace: #f3b04c; --grid: rgba(238, 241, 243, .12);
   --gold-bg: #17130c; --gold-ink: var(--sun); --flap-bg: linear-gradient(#f0a63a 49.4%, #8a5a00 49.4% 50.6%, #e29b30 50.6%); --flap-ink: #17130c;
   --trail-bg: #2a1a0a; --trail-ink: #f3b04c;
 }
@@ -52,8 +52,8 @@
 .wait { padding: 2rem 0; }
 .chart { position: relative; height: clamp(18rem, 52vh, 30rem); margin: 0 0 1.8rem 4.2rem; }
 .chart svg { width: 100%; height: 100%; cursor: crosshair; overflow: visible; }
-.area { fill: color-mix(in srgb, var(--line) 16%, transparent); }
-.stroke { fill: none; stroke: var(--line); stroke-width: 3; stroke-linejoin: round; }
+.area { fill: color-mix(in srgb, var(--trace) 16%, transparent); }
+.stroke { fill: none; stroke: var(--trace); stroke-width: 3; stroke-linejoin: round; }
 .grid { stroke: var(--grid); stroke-width: 1; stroke-dasharray: 3 6; }
 .guide { stroke: var(--replay-ink); stroke-width: 1; opacity: .35; }
 .yTick, .xTick { position: absolute; font-size: .72rem; font-weight: 700; font-variant-numeric: tabular-nums; opacity: .62; pointer-events: none; white-space: nowrap; }
@@ -63,7 +63,7 @@
 .read { position: absolute; z-index: 2; display: block; background: var(--replay-ink); color: var(--replay-bg); border-radius: .6rem; padding: .35rem .6rem; font-size: .72rem; font-weight: 600; line-height: 1.3; white-space: nowrap; pointer-events: none; }
 .read strong { display: block; font-size: .95rem; font-weight: 850; }
 .target { stroke: #d9731a; stroke-width: 2; stroke-dasharray: 8 6; }
-.head { position: absolute; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: var(--line); border: 3px solid var(--replay-bg); pointer-events: none; }
+.head { position: absolute; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: var(--trace); border: 3px solid var(--replay-bg); pointer-events: none; }
 .targetLabel { position: absolute; right: 0; transform: translateY(-110%); background: #d9731a; color: #fff; border-radius: .4rem; padding: .15rem .5rem; font-size: .8rem; font-weight: 800; pointer-events: none; }
 .flag { position: absolute; width: 22px; height: 22px; margin: -11px; border-radius: 50%; background: var(--sun); border: 3px solid var(--replay-ink); pointer-events: none; animation: pop .5s cubic-bezier(.2, 1.8, .4, 1) both; }
 .flag::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--sun); animation: ring 1.2s ease-out 3; opacity: 0; }

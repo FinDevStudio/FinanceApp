@@ -71,7 +71,26 @@ export function startScheduler() {
       busy = false;
     }
   };
+  // On their own timer, so a slow download never delays a closing reminder.
+  let sending = false, reminderProblem = "";
+  const remind = async () => {
+    if (sending) return;
+    sending = true;
+    try {
+      const report = await runJob("reminders", false);
+      if (report.written) say(`reminders: sent ${report.written}`);
+      reminderProblem = "";
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "unknown error";
+      if (message !== reminderProblem) say(`reminders failed: ${message}`);
+      reminderProblem = message;
+    } finally {
+      sending = false;
+    }
+  };
   say("on. Jobs run while this app is running.");
+  setTimeout(remind, 8_000);
+  setInterval(remind, 60_000);
   setTimeout(run, 5_000);
   setInterval(run, 60_000);
 }

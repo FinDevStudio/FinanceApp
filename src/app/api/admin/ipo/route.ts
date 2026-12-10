@@ -1,14 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getViewer } from "@/lib/auth";
 import { adminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 
-/** Only the addresses in ADMIN_EMAILS may change IPO records. */
-async function isAdmin() {
-  const db = await createClient();
-  const user = db ? (await db.auth.getUser()).data.user : null;
-  const admins = (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-  return Boolean(user?.email && user.email_confirmed_at && admins.includes(user.email.toLowerCase()));
-}
+const isAdmin = async () => Boolean((await getViewer())?.isAdmin);
 
 const TEXT = ["name", "symbol", "issue_size", "info_url"] as const;
 const DATES = ["open_date", "close_date", "allotment_date", "listing_date"] as const;

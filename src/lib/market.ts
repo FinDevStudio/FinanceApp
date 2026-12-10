@@ -1,24 +1,30 @@
-import { DEFAULT_IMPORT_DUTY_PERCENT, goldPerGram } from "@/lib/core/gold";
+import { DEFAULT_IMPORT_DUTY_PERCENT, goldPerGram, oneADay } from "@/lib/core/gold";
+import { fetchAll } from "@/lib/fetch-all";
 import { fetchGoldSpot } from "@/lib/jobs/sources";
 import { createClient } from "@/lib/supabase/server";
 
 export type GoldReading = { captured_at: string; price_24k: number; price_22k: number; duty_percent: number; live?: boolean };
 
-/** Saved readings, or a live one when none have been saved yet. */
+/** The live price now, with one saved price per day for the past year or more. */
 export async function getGold(): Promise<{ latest: GoldReading | null; readings: GoldReading[]; saved: boolean }> {
   const db = await createClient();
-  const result = db
-    ? await db.from("gold_rates").select("captured_at,price_24k,price_22k,duty_percent").order("captured_at", { ascending: false }).limit(1000)
-    : null;
-  const readings = (result?.data ?? []).map((r) => ({ captured_at: r.captured_at, price_24k: Number(r.price_24k), price_22k: Number(r.price_22k), duty_percent: Number(r.duty_percent) })).reverse();
-  const saved = Boolean(result && !result.error);
-  if (readings.length) return { latest: readings[readings.length - 1], readings, saved };
+  const since = new Date(Date.now() - 400 * 86_400_000).toISOString();
+  let saved = false;
+  let rows: Record<string, unknown>[] = [];
+  if (db) {
+    try {
+      rows = await fetchAll((from, to) => db.from("gold_rates").select("captured_at,price_24k,price_22k,duty_percent").gte("captured_at", since).order("captured_at").range(from, to));
+      saved = true;
+    } catch { saved = false; }
+  }
+  const readings = oneADay(rows.map((r) => ({ captured_at: String(r.captured_at), price_24k: Number(r.price_24k), price_22k: Number(r.price_22k), duty_percent: Number(r.duty_percent) })));
   try {
-    const { spot, updatedAt } = await fetchGoldSpot();
+    const { spot, updatedAt } = await fetchGoldSpot(60);
     const duty = Number(process.env.GOLD_IMPORT_DUTY_PERCENT || DEFAULT_IMPORT_DUTY_PERCENT);
-    return { latest: { captured_at: updatedAt, duty_percent: duty, live: true, ...goldPerGram(spot, duty) }, readings, saved };
+    const latest = { captured_at: updatedAt, duty_percent: duty, live: true, ...goldPerGram(spot, duty) };
+    return { latest, readings: oneADay([...readings, latest]), saved };
   } catch {
-    return { latest: null, readings, saved };
+    return { latest: readings.at(-1) ?? null, readings, saved };
   }
 }
 

@@ -12,7 +12,7 @@ const FIELDS: [string, string, "text" | "date" | "number"][] = [
   ["issue_size", "Issue size", "text"], ["info_url", "Official link (https://)", "text"],
   ["sub_qib", "QIB, times subscribed", "number"], ["sub_nii", "NII, times subscribed", "number"],
   ["sub_retail", "Retail, times subscribed", "number"], ["sub_total", "Overall, times subscribed", "number"],
-  ["rumoured_premium", "Grey market premium (₹, optional)", "number"],
+  ["rumoured_premium", "Rumoured grey market premium (₹, optional)", "number"],
 ];
 
 type Row = Record<string, string | number | null>;
@@ -51,7 +51,7 @@ export default function IpoAdmin() {
   return (
     <PageShell title="Manage IPOs" intro="Type in the figures that no free service provides: the QIB, NII and retail split, upcoming issues and any grey market premium.">
       {admin !== true ? (
-        <p className="panel p-6 text-sm">{admin === null ? "Checking your access…" : "Sign in with an address listed in ADMIN_EMAILS to use this page."}</p>
+        <p className="panel p-6 text-sm">{admin === null ? "Checking your access…" : "Sign in as an admin to use this page."}</p>
       ) : (
         <div className="grid gap-4 lg:grid-cols-[1fr_20rem] lg:items-start">
           <form onSubmit={save} className="panel grid gap-4 p-6 sm:grid-cols-2">

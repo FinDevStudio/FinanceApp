@@ -1,79 +1,94 @@
-import { daysUntil, stage } from "@/lib/core/ipo";
-import { day, indiaTime, money } from "@/lib/format";
+import { IpoReminder } from "@/components/ipo-reminder";
+import { daysUntil, indiaToday, stage } from "@/lib/core/ipo";
 import type { Ipo } from "@/lib/market";
+import { day, indiaTime, issueSize, money } from "@/lib/format";
 
-const num = (n: number | null) => (n == null ? null : Number(n));
+const num = (value: number | null | undefined) => (value == null ? null : Number(value));
+const inDays = (date: string) => { const n = daysUntil(date); return n === 1 ? "tomorrow" : `in ${n} days`; };
 
-function deadline(ipo: Ipo) {
-  const s = stage(ipo);
-  if (s === "open" && ipo.close_date) {
-    const left = daysUntil(ipo.close_date);
-    return left === 0 ? "Last day to apply" : `${left} ${left === 1 ? "day" : "days"} left to apply`;
-  }
-  if (s === "upcoming" && ipo.open_date) {
-    const wait = daysUntil(ipo.open_date);
-    return wait <= 0 ? "Opens today" : `Opens in ${wait} ${wait === 1 ? "day" : "days"}`;
-  }
-  return s === "recently_listed" || s === "historical" ? "Exchange listing confirmed" : s === "awaiting_listing" ? "Awaiting exchange listing" : s === "cancelled" || s === "withdrawn" ? `Issue ${s}` : s === "closed" ? "Applications closed" : "Dates not announced";
+function status(ipo: Ipo): { text: string; hot: boolean } {
+  const where = stage(ipo);
+  if (where === "upcoming") return { text: ipo.open_date && daysUntil(ipo.open_date) > 0 ? `Opens ${inDays(ipo.open_date)}` : "Dates not announced", hot: false };
+  if (where === "open") return !ipo.close_date ? { text: "Open now", hot: true } : daysUntil(ipo.close_date) === 0 ? { text: "Closes today", hot: true } : { text: `Closes ${inDays(ipo.close_date)}`, hot: true };
+  if (where === "recently_listed" || where === "historical") return { text: ipo.listing_date ? `Listed ${day(ipo.listing_date, false)}` : "Listed", hot: false };
+  if (where === "withdrawn") return { text: "Withdrawn", hot: false };
+  if (where === "cancelled") return { text: "Cancelled", hot: false };
+  return { text: "Closed", hot: false };
 }
 
 export function IpoCard({ ipo }: { ipo: Ipo }) {
-  const low = num(ipo.price_min), high = num(ipo.price_max), gmp = num(ipo.gmp_amount ?? null);
-  const bids = [["QIB", num(ipo.sub_qib)], ["NII", num(ipo.sub_nii)], ["Retail", num(ipo.sub_retail)]] as const;
-  const most = Math.max(1, ...bids.map(([, v]) => v ?? 0));
-  const open = stage(ipo) === "open";
-  const confirmed = Boolean(ipo.listing_confirmed_at);
-  const listingPrice = ipo.listing_price == null ? null : Number(ipo.listing_price);
-  const listingClose = ipo.listing_close == null ? null : Number(ipo.listing_close);
-  const latestPrice = ipo.latest_market_price == null ? null : Number(ipo.latest_market_price);
-  const issuePrice = listingPrice ?? high;
+  const low = num(ipo.price_min), high = num(ipo.price_max);
+  const rumour = num(ipo.gmp_amount ?? ipo.rumoured_premium);
+  const rumourAt = ipo.gmp_amount != null ? ipo.gmp_updated_at : ipo.rumoured_updated_at;
+  const bids = ([["QIB", num(ipo.sub_qib)], ["NII", num(ipo.sub_nii)], ["Retail", num(ipo.sub_retail)]] as const).filter((b): b is readonly ["QIB" | "NII" | "Retail", number] => b[1] != null);
+  const total = num(ipo.sub_total);
+  const most = Math.max(1, ...bids.map(([, v]) => v));
+  const minimum = num(ipo.min_amount);
+  const listingPrice = num(ipo.listing_price), latest = num(ipo.latest_market_price);
+  const { text, hot } = status(ipo);
+  const canRemind = Boolean(ipo.close_date && ipo.close_date >= indiaToday() && !/withdrawn|cancelled/i.test(ipo.issue_status ?? ""));
 
   return (
     <article className="panel flex flex-col p-5">
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="text-xl font-bold leading-tight">{ipo.name}</h3>
-        <span className="shrink-0 rounded-full bg-canvas px-2.5 py-1 text-xs font-semibold text-muted">{ipo.kind}</span>
+      <div className="flex items-center justify-between gap-3 text-xs font-semibold">
+        <span className={`rounded-full px-3 py-1 ${hot ? "bg-sun text-night" : "bg-canvas text-ink"}`}>{text}</span>
+        <span className="text-muted">{ipo.kind}</span>
       </div>
-      <p className={`mt-2 w-fit rounded-full px-3 py-1 text-sm font-semibold ${open ? "bg-sun text-night" : "bg-canvas text-ink"}`}>{deadline(ipo)}</p>
-      {(ipo.ipoguru_sector || ipo.ipoguru_industry) && <p className="mt-2 text-xs text-muted">{[ipo.ipoguru_sector, ipo.ipoguru_industry].filter(Boolean).join(" · ")}</p>}
+      <h3 className="mt-3 text-xl leading-tight">{ipo.name}</h3>
 
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
         {([
-          ["Opens", day(ipo.open_date, false)], ["Closes", day(ipo.close_date, false)],
-          ["Allotment", day(ipo.allotment_date, false)], ["Listing", day(ipo.listing_date, false)],
           ["Price band", high == null ? "Not announced" : low === high || low == null ? money(high, 0) : `${money(low, 0)} to ${money(high, 0)}`],
           ["Lot size", ipo.lot_size ? `${ipo.lot_size} shares` : "Not announced"],
-          ["Issue size", ipo.issue_size ?? "Not provided"],
-        ] as const).filter(([term]) => !["Opens","Closes","Allotment","Listing"].includes(term) || ({Opens:ipo.open_date,Closes:ipo.close_date,Allotment:ipo.allotment_date,Listing:ipo.listing_date} as Record<string,string|null>)[term] != null).map(([term, value]) => (
-          <div key={term}><dt className="text-xs text-muted">{term}</dt><dd className="font-semibold">{value}</dd></div>
+          ["One lot costs", minimum && minimum > 0 ? money(minimum, 0) : "Not announced"],
+          ["Issue size", issueSize(ipo.issue_size)],
+        ] as const).map(([term, value]) => <div key={term}><dt className="text-xs text-muted">{term}</dt><dd className="font-semibold tabular-nums">{value}</dd></div>)}
+      </dl>
+
+      <dl className="mt-4 grid grid-cols-4 gap-2 border-y border-line py-3 text-center">
+        {([["Opens", ipo.open_date], ["Closes", ipo.close_date], ["Allotment", ipo.allotment_date], ["Listing", ipo.listing_date]] as const).map(([term, date]) => (
+          <div key={term}><dt className="text-[11px] text-muted">{term}</dt><dd className="text-sm font-bold">{date ? day(date, false) : "–"}</dd></div>
         ))}
       </dl>
-      {ipo.min_amount != null && Number.isFinite(Number(ipo.min_amount)) && Number(ipo.min_amount) > 0 && <p className="mt-2 text-xs text-muted">Minimum investment for one lot: <span className="font-semibold text-ink">{money(Number(ipo.min_amount), 0)}</span></p>}
 
-      {(listingPrice != null || listingClose != null || latestPrice != null) && <div className="mt-4 rounded-xl bg-canvas p-3"><p className="text-sm font-semibold">Exchange listing performance {confirmed ? "- confirmed" : "- unconfirmed"}</p><dl className="mt-2 grid grid-cols-2 gap-2 text-xs"><div><dt className="text-muted">Issue price</dt><dd className="font-semibold">{listingPrice == null ? "Not available" : money(listingPrice,2)}</dd></div><div><dt className="text-muted">Listing close</dt><dd className="font-semibold">{listingClose == null ? "Not available" : money(listingClose,2)}</dd></div><div><dt className="text-muted">Latest price</dt><dd className="font-semibold">{latestPrice == null ? "Not available" : money(latestPrice,2)}</dd></div><div><dt className="text-muted">Gain vs issue</dt><dd className="font-semibold">{latestPrice == null || issuePrice == null || issuePrice<=0 ? "Not available" : `${((latestPrice/issuePrice-1)*100).toFixed(2)}%`}</dd></div></dl><p className="mt-2 text-[11px] text-muted">Latest market price and listing data are displayed only when present in official exchange records.</p></div>}
-
-      {bids.some(([, value]) => value != null) && <div className="mt-5 border-t border-line pt-4">
-        <p className="text-sm font-semibold">Times subscribed</p>
-        <ul className="mt-2 space-y-2">
-            {bids.filter(([, value]) => value != null).map(([name, value]) => (
-              <li key={name} className="text-xs">
-                <div className="flex justify-between"><span className="text-muted">{name} subscription</span><span className="font-semibold tabular-nums">{value!.toFixed(2)}x</span></div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-canvas"><div className="grow-x h-full rounded-full bg-brand" style={{ width: `${((value ?? 0) / most) * 100}%` }} /></div>
+      {(total != null || bids.length > 0) && (
+        <div className="mt-4">
+          <p className="flex items-baseline justify-between text-sm font-semibold">Times subscribed{total != null && <span className="font-display text-2xl font-bold tabular-nums">{total.toFixed(2)}x</span>}</p>
+          <ul className="mt-2 space-y-1.5">
+            {bids.map(([name, value]) => (
+              <li key={name} className="grid grid-cols-[3rem_1fr_4rem] items-center gap-2 text-xs">
+                <span className="text-muted">{name}</span>
+                <span className="h-1.5 overflow-hidden rounded-full bg-canvas"><span className="grow-x block h-full rounded-full bg-sun" style={{ width: `${(value / most) * 100}%` }} /></span>
+                <span className="text-right font-semibold tabular-nums">{value.toFixed(2)}x</span>
               </li>
             ))}
-        </ul>
-        {ipo.sub_updated_at && <p className="mt-2 text-xs text-muted">Updated {indiaTime(ipo.sub_updated_at)}</p>}
-      </div>}
-
-      {gmp != null && (
-        <div className="mt-4 rounded-xl border border-dashed border-ember bg-ember/10 p-3">
-          <p className="text-xs font-semibold">Indicative GMP {gmp >= 0 ? "+" : ""}{money(gmp, 0)}{ipo.gmp_percentage != null ? ` (${Number(ipo.gmp_percentage).toFixed(2)}%)` : ""}</p>
-          {ipo.gmp_updated_at && <p className="mt-1 text-xs">Updated {indiaTime(ipo.gmp_updated_at)}</p>}
-          {/* <a href="https://www.ipoguru.in" target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-[11px] font-semibold text-brand"></a> */}
-          <p className="mt-1 text-[11px] leading-snug text-muted">Unofficial grey market estimate. Not an official exchange price or guaranteed listing gain.</p>
+          </ul>
+          {ipo.sub_updated_at && <p className="mt-1.5 text-[11px] text-muted">As of {indiaTime(ipo.sub_updated_at)}</p>}
         </div>
       )}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3"><span className="text-[11px] text-muted">Source: {ipo.source} - {ipo.source_status??"freshness unknown"}{ipo.latest_source_at?` - checked ${indiaTime(ipo.latest_source_at)}`:""}</span>{ipo.info_url && <a href={ipo.info_url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-brand">Official details </a>}</div>
+
+      {(listingPrice != null || latest != null) && (
+        <p className="mt-4 text-sm">{listingPrice != null && <>Listed at <b>{money(listingPrice)}</b>. </>}{latest != null && <>Last price <b>{money(latest)}</b>.</>}</p>
+      )}
+
+      {rumour != null && (
+        <details className="mt-4 rounded-2xl border border-dashed border-line p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">Rumour: grey market talk</summary>
+          <p className="mt-2">Some are saying a premium of about <b>{rumour < 0 ? "−" : ""}{money(Math.abs(rumour), 0)}</b> a share.</p>
+          <p className="mt-1 text-xs text-muted">
+            Unverified and unofficial. Not from any exchange, SEBI or the company. It can be wrong or manipulated and says nothing certain about the listing price. We do not deal in the grey market or recommend it. Do not decide on the basis of this.
+            {rumourAt && ` Noted ${indiaTime(rumourAt)}.`}
+          </p>
+        </details>
+      )}
+
+      <div className="mt-auto pt-4">
+        {canRemind && <IpoReminder ipoId={ipo.id} />}
+        <p className="mt-3 flex flex-wrap justify-between gap-2 text-[11px] text-muted">
+          <span>{ipo.source === "manual" ? "Added by us" : `From ${ipo.source}`}{ipo.latest_source_at ? `, checked ${indiaTime(ipo.latest_source_at)}` : ""}</span>
+          {ipo.info_url && <a href={ipo.info_url} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand">Official details</a>}
+        </p>
+      </div>
     </article>
   );
 }

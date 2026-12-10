@@ -17,3 +17,13 @@ export function goldPerGram(spotInrPerOunce: number, dutyPercent = DEFAULT_IMPOR
   const price24k = (spotInrPerOunce / GRAMS_PER_TROY_OUNCE) * (1 + dutyPercent / 100);
   return { price_24k: round(price24k), price_22k: round(price24k * 0.916) };
 }
+
+/** The duty in force on a past day: 6% from July 2024 until it rose on 13 May 2026. */
+export const dutyOn = (date: string, current = DEFAULT_IMPORT_DUTY_PERCENT) => (date < "2026-05-13" ? 6 : current);
+
+/** The last reading of each Indian day, oldest first. */
+export function oneADay<T extends { captured_at: string }>(readings: T[]): T[] {
+  const days = new Map<string, T>();
+  for (const reading of readings) days.set(new Date(Date.parse(reading.captured_at) + 330 * 60_000).toISOString().slice(0, 10), reading);
+  return [...days.keys()].sort().map((key) => days.get(key)!);
+}

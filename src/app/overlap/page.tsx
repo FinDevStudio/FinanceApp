@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
 import { getPortfolios, getSchemeVariants } from "@/lib/holdings";
 import { OverlapTool } from "./tool";
@@ -15,8 +14,7 @@ export default async function OverlapPage() {
   const find = (pattern: RegExp, otherwise: number) => available.find((c) => pattern.test(c.name)) ?? available[otherwise];
 
   return (
-    <PageShell title="Fund overlap" intro="Compare shared stock exposure across mutual funds, understand concentration, and explore what changes when you compare a different fund.">
-      <div className="mb-4 flex justify-end"><Link href="/overlap/my-portfolio" className="btn rounded-full border border-line">My Portfolio · Upload CAS</Link></div>
+    <PageShell title="Fund overlap" intro="See how many of the same shares your funds hold.">
       {available.length < 2 ? (
         <div className="panel p-8">
           <p className="font-semibold">No holdings have been loaded on this computer yet.</p>

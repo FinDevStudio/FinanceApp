@@ -1,19 +1,21 @@
 import { Ridge } from "@/components/ridge";
 
-/** Shared frame for the inner pages: a title band with mountains, then the content. */
-export function PageShell({ title, intro, children }: { title: string; intro: string; children: React.ReactNode }) {
+/** Shared frame for the inner pages: a short title band with mountains, then the content. */
+export function PageShell({ title, intro, action, children }: { title: string; intro: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <main className="min-h-screen pb-20">
+    <main className="min-h-screen pb-16">
       <div className="band-sky relative overflow-hidden text-onband">
-        <div aria-hidden className="absolute -bottom-10 right-[10%] size-44 rounded-full bg-[radial-gradient(circle,#fff3dc,#f0a63a_55%,rgba(240,166,58,0)_71%)] opacity-90 md:size-64" />
-        <div className="relative mx-auto max-w-7xl px-5 pb-32 pt-14 md:px-8 md:pb-40">
-          <h1 className="rise max-w-3xl text-4xl md:text-6xl">{title}</h1>
-          <p className="rise mt-4 max-w-xl text-base text-onband/80 [animation-delay:.1s]">{intro}</p>
+        <div className="relative z-10 mx-auto flex max-w-7xl flex-wrap items-end justify-between gap-4 px-5 pb-16 pt-8 md:px-8 md:pb-20 md:pt-10">
+          <div className="min-w-0">
+            <h1 className="max-w-3xl text-3xl md:text-4xl">{title}</h1>
+            <p className="mt-2 max-w-2xl text-sm text-onband/80 md:text-base">{intro}</p>
+          </div>
+          {action}
         </div>
-        <Ridge />
+        <Ridge className="h-12 md:h-16" />
       </div>
-      <div className="rise relative mx-auto -mt-6 max-w-7xl px-5 [animation-delay:.18s] md:px-8">{children}</div>
-      <p className="mx-auto mt-14 max-w-7xl px-5 text-xs text-muted md:px-8">
+      <div className="relative mx-auto mt-4 max-w-7xl px-5 md:px-8">{children}</div>
+      <p className="mx-auto mt-12 max-w-7xl px-5 text-xs text-muted md:px-8">
         Mutual fund investments are subject to market risks. Fundscope is a research tool, not investment advice.
       </p>
     </main>

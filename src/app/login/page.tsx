@@ -5,18 +5,15 @@ import { createClient } from "@/lib/supabase/client";
 
 export default function Login() {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [user, setUser] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Someone already signed in goes straight to their dashboard.
   useEffect(() => {
     try {
-      const db = createClient();
-      db.auth.getUser().then(({ data }) => setUser(data.user?.email ?? null));
-      const { data } = db.auth.onAuthStateChange((_e, session) => setUser(session?.user.email ?? null));
-      return () => data.subscription.unsubscribe();
+      createClient().auth.getUser().then(({ data }) => { if (data.user) location.replace("/start"); });
     } catch { /* Shown when a button is pressed. */ }
   }, []);
 
@@ -33,17 +30,17 @@ export default function Login() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    run((db) => mode === "signin" ? db.auth.signInWithPassword({ email, password }) : db.auth.signUp({ email, password }),
-      mode === "signin" ? "Signed in." : "Check your email to confirm your account.");
+    run(async (db) => {
+      const result = mode === "signin" ? await db.auth.signInWithPassword({ email, password }) : await db.auth.signUp({ email, password });
+      // A full page load, so the server sees the new sign-in.
+      if (!result.error && result.data.session) location.assign("/start");
+      return result;
+    }, mode === "signin" ? "Signed in. Opening your dashboard…" : "Check your email to confirm your account, then sign in.");
   };
 
   return (
-    <PageShell title={user ? "Your account" : mode === "signin" ? "Sign in" : "Create your account"} intro={user ? `Signed in as ${user}.` : "Use Google or your email address."}>
-      <section className="panel max-w-md p-6">
-        {user ? (
-          <button onClick={() => run((db) => db.auth.signOut(), "Signed out.")} disabled={busy} className="btn-primary w-full">Sign out</button>
-        ) : (
-          <>
+    <PageShell title={mode === "signin" ? "Sign in" : "Create your account"} intro="Your alerts, IPO reminders and followed funds in one place.">
+      <section className="panel mx-auto max-w-md p-6">
             <button onClick={() => run((db) => db.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${location.origin}/auth/callback` } }), "Opening Google…")}
               disabled={busy} className="btn w-full border border-line hover:border-brand">Continue with Google</button>
             <form onSubmit={submit} className="mt-5 space-y-4 border-t border-line pt-5">
@@ -54,8 +51,6 @@ export default function Login() {
             <button onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setMessage(""); }} className="mt-4 w-full text-sm font-semibold text-brand">
               {mode === "signin" ? "Create an account instead" : "I already have an account"}
             </button>
-          </>
-        )}
         {message && <p role="status" className="mt-4 rounded-xl bg-canvas p-3 text-sm">{message}</p>}
       </section>
     </PageShell>
