@@ -1,33 +1,14 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { money } from "@/lib/format";
 
 export type EtfRow = { scheme_code: number; scheme_name: string; category: string | null; scheme_type: string | null; plan_type: string | null; option_type: string | null; nav: number | string | null; nav_date: string | null };
-const isEtf = (fund: EtfRow) => /\betf\b|exchange[ -]?traded/i.test(`${fund.scheme_name} ${fund.scheme_type ?? ""}`);
-
 export function EtfExplorer({ initialFunds }: { initialFunds: EtfRow[] }) {
-  const [funds, setFunds] = useState(initialFunds);
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
-  useEffect(() => {
-    const term = query.trim();
-    if (!term) { setFunds(initialFunds); setStatus(""); return; }
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      setStatus("Searching…");
-      try {
-        const response = await fetch(`/api/funds?q=${encodeURIComponent(term)}&limit=100`, { signal: controller.signal });
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.error);
-        const matches = (body.data ?? []).filter(isEtf);
-        setFunds(matches); setStatus(`${matches.length} ETF schemes matched.`);
-      } catch {
-        if (!controller.signal.aborted) setStatus("ETF search is temporarily unavailable.");
-      }
-    }, 250);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [initialFunds, query]);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const funds = words.length ? initialFunds.filter((fund) => { const text = `${fund.scheme_name} ${fund.category ?? ""} ${fund.scheme_code}`.toLowerCase(); return words.every((word) => text.includes(word)); }) : initialFunds;
+  const status = words.length ? `${funds.length} ETF schemes matched.` : "";
   return <section className="panel overflow-hidden">
     <div className="border-b border-line p-4"><label className="sr-only" htmlFor="etf-search">Search ETFs</label><input id="etf-search" className="field" placeholder="Search ETF or fund house" value={query} onChange={e => setQuery(e.target.value)} /></div>
     <p role="status" className="px-5 pt-3 text-xs text-muted">{status || `Showing ${funds.length} ETF schemes from AMFI.`}</p>

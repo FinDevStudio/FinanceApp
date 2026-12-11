@@ -1,4 +1,4 @@
-﻿import Link from "next/link";
+import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageShell } from "@/components/page-shell";
@@ -26,9 +26,9 @@ export default async function CreditCardPage({ params }: Props) {
   const breadcrumb = origin ? { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Home", item: origin }, { "@type": "ListItem", position: 2, name: "Credit Cards", item: `${origin}/credit-cards` }, { "@type": "ListItem", position: 3, name: card.name, item: `${origin}/credit-cards/${card.card_key}` }] } : null;
   const fees = new Map(card.fees.map((fee) => [fee.fee_type, fee]));
   const annual = fees.get("annual"), joining = fees.get("joining"), forex = fees.get("forex_markup"), redemption = fees.get("redemption");
-  return <PageShell title={card.name} intro={`${card.issuer}${card.network ? ` Â· ${card.network}` : ""}${card.tier ? ` Â· ${card.tier.replaceAll("_", " ").toLowerCase()}` : ""}`}>
+  return <PageShell title={card.name} intro={`${card.issuer}${card.network ? ` · ${card.network}` : ""}${card.tier ? ` · ${card.tier.replaceAll("_", " ").toLowerCase()}` : ""}`}>
     <nav aria-label="Breadcrumb" className="mb-4 text-sm text-muted"><Link href="/credit-cards" className="underline">Credit cards</Link> / {card.name}</nav>
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(18rem,0.8fr)]">
+    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(18rem,0.8fr)]">
       <div className="space-y-5">
         <section className="panel p-5 md:p-7"><div className="flex flex-wrap items-start justify-between gap-3"><div><span className="rounded-full bg-canvas px-3 py-1 text-xs font-semibold">{card.availability === "OPEN" ? "Applications open" : card.availability === "PAUSED" ? "Applications paused" : card.availability === "INVITE_ONLY" ? "Invite only" : "Availability unknown"}</span><p className="mt-4 text-sm text-muted">This research page describes published source facts. It is not an approval prediction or a recommendation to borrow.</p></div>{card.lifetime_free && <span className="rounded-full bg-up/15 px-3 py-1 text-xs font-bold text-up">Lifetime free</span>}</div>
           <h2 className="mt-5 text-xl font-bold">Fees</h2><dl className="mt-3 grid gap-3 sm:grid-cols-2"><Fact label="Joining fee" value={fmt(joining?.amount, joining?.unit)} note={joining?.conditions} /><Fact label="Annual / renewal fee" value={fmt(annual?.amount, annual?.unit)} note={annual?.waiver_spend == null ? (annual?.amount == null ? null : "Waiver conditions not published") : `Waived at ${fmt(annual.waiver_spend)} eligible annual spend. Verify qualifying transactions with the issuer.`} /><Fact label="Redemption fee" value={fmt(redemption?.amount, redemption?.unit)} note={redemption?.frequency ?? redemption?.conditions} /><Fact label="Foreign transaction markup" value={fmt(forex?.amount, forex?.unit)} note="Tax treatment is not specified in this dataset." /><Fact label="Minimum income" value={card.eligibility?.min_income_monthly == null ? "Not published" : `₹${Number(card.eligibility.min_income_monthly).toLocaleString("en-IN")} / month`} note={card.eligibility?.requirements} /></dl>

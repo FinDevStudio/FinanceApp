@@ -2,7 +2,7 @@ import { createServerClient, type SetAllCookies } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 /** Built but not offered yet. Remove a line to bring a feature back. */
-const HIDDEN = ["/portfolio", "/overlap/my-portfolio", "/api/portfolio-lab", "/api/cas"];
+const HIDDEN = ["/portfolio", "/api/portfolio-lab"];
 
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;

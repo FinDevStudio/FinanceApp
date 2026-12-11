@@ -40,7 +40,7 @@ export type Ipo = {
   canonical_key?: string | null; isin?: string | null; nse_symbol?: string | null; bse_scrip_code?: string | null;
   issue_status?: string | null; listing_confirmed_at?: string | null; listing_price?: number | null;
   listing_open?: number | null; listing_high?: number | null; listing_low?: number | null; listing_close?: number | null;
-  latest_market_price?: number | null; latest_source_at?: string | null; source_status?: string | null;
+  latest_market_price?: number | null; financials?: { year: string; revenue: number | null; profit: number | null }[] | null; latest_source_at?: string | null; source_status?: string | null;
 };
 
 export async function getIpos(): Promise<{ ipos: Ipo[]; saved: boolean }> {

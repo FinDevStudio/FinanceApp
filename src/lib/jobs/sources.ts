@@ -3,8 +3,8 @@ import { get as httpsGet } from "node:https";
 export const AMFI_URL = "https://portal.amfiindia.com/spages/NAVAll.txt";
 const AGENT = { "user-agent": "Fundscope/1.0" };
 
-async function get(url: string, init: RequestInit & { next?: { revalidate: number } } = {}) {
-  const response = await fetch(url, { ...init, headers: { ...AGENT, ...init.headers }, signal: AbortSignal.timeout(60_000) });
+async function get(url: string, init: RequestInit & { next?: { revalidate: number } } = {}, timeout = 60_000) {
+  const response = await fetch(url, { ...init, headers: { ...AGENT, ...init.headers }, signal: AbortSignal.timeout(timeout) });
   if (!response.ok) throw new Error(`${new URL(url).host} answered ${response.status}`);
   return response;
 }
@@ -73,7 +73,8 @@ export async function fetchGdelt(region: "india" | "world", attempts = 3) {
 
 /** mfapi.in: a fund's full price history. `revalidate` lets pages reuse a recent copy. */
 export async function fetchHistory(schemeCode: number, revalidate?: number) {
-  const response = await get(`https://api.mfapi.in/mf/${schemeCode}`, revalidate ? { next: { revalidate } } : { cache: "no-store" });
+  // A page (it passes `revalidate`) must not keep a reader waiting; a background job can.
+  const response = await get(`https://api.mfapi.in/mf/${schemeCode}`, revalidate ? { next: { revalidate } } : { cache: "no-store" }, revalidate ? 8_000 : 60_000);
   const body = (await response.json()) as { data?: { date: string; nav: string }[] };
   const points: { date: string; nav: number }[] = [];
   for (const row of body.data ?? []) {

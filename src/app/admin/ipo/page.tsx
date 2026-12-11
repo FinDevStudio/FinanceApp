@@ -13,18 +13,30 @@ const FIELDS: [string, string, "text" | "date" | "number"][] = [
   ["sub_qib", "QIB, times subscribed", "number"], ["sub_nii", "NII, times subscribed", "number"],
   ["sub_retail", "Retail, times subscribed", "number"], ["sub_total", "Overall, times subscribed", "number"],
   ["rumoured_premium", "Rumoured grey market premium (₹, optional)", "number"],
+  ["listing_price", "Listing price (₹)", "number"], ["latest_market_price", "Last recorded price (₹)", "number"],
+  ...[1, 2, 3].flatMap((i): [string, string, "text" | "number"][] => [
+    [`fin_year_${i}`, `Results ${i}: year (e.g. FY26)`, "text"], [`fin_revenue_${i}`, `Results ${i}: revenue (₹ crore)`, "number"], [`fin_profit_${i}`, `Results ${i}: profit (₹ crore)`, "number"],
+  ]),
 ];
 
-type Row = Record<string, string | number | null>;
+type Row = Record<string, unknown> & { financials?: { year: string; revenue: number | null; profit: number | null }[] | null };
+
+function toForm({ financials, ...row }: Row) {
+  const form = Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v == null ? "" : String(v)]));
+  (financials ?? []).forEach((r, i) => Object.assign(form, { [`fin_year_${i + 1}`]: r.year, [`fin_revenue_${i + 1}`]: String(r.revenue ?? ""), [`fin_profit_${i + 1}`]: String(r.profit ?? "") }));
+  if (financials?.length) form.had_financials = "1";
+  return form;
+}
 
 export default function IpoAdmin() {
   const [admin, setAdmin] = useState<boolean | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [form, setForm] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
+  const [find, setFind] = useState("");
 
   const load = useCallback(async () => {
-    const { data } = await createClient().from("ipos").select("*").order("close_date", { ascending: false, nullsFirst: true }).limit(100);
+    const { data } = await createClient().from("ipos").select("*").order("close_date", { ascending: false, nullsFirst: true }).limit(1000);
     setRows((data ?? []) as Row[]);
   }, []);
 
@@ -49,7 +61,7 @@ export default function IpoAdmin() {
   }
 
   return (
-    <PageShell title="Manage IPOs" intro="Type in the figures that no free service provides: the QIB, NII and retail split, upcoming issues and any grey market premium.">
+    <PageShell title="Manage IPOs" intro="Type in what no free service provides: upcoming issues, the QIB, NII and retail split, listing price, company results and any grey market premium.">
       {admin !== true ? (
         <p className="panel p-6 text-sm">{admin === null ? "Checking your access…" : "Sign in as an admin to use this page."}</p>
       ) : (
@@ -72,13 +84,14 @@ export default function IpoAdmin() {
           </form>
           <section className="panel p-4">
             <h2 className="mb-2 text-lg font-bold">Saved</h2>
+            <input aria-label="Find a saved IPO" className="field mb-2 py-2" placeholder="Find" value={find} onChange={(e) => setFind(e.target.value)} />
             {!rows.length && <p className="text-sm text-muted">Nothing yet.</p>}
             <ul className="divide-y divide-line">
-              {rows.map((row) => (
+              {rows.filter((row) => String(row.name).toLowerCase().includes(find.toLowerCase())).slice(0, 100).map((row) => (
                 <li key={String(row.id)} className="flex items-center justify-between gap-2 py-2 text-sm">
-                  <span className="min-w-0 truncate">{row.name}</span>
+                  <span className="min-w-0 truncate">{String(row.name)}</span>
                   <span className="flex shrink-0 gap-3 font-semibold">
-                    <button className="text-brand" onClick={() => { setForm(Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v == null ? "" : String(v)]))); setMessage(""); }}>Edit</button>
+                    <button className="text-brand" onClick={() => { setForm(toForm(row)); setMessage(""); }}>Edit</button>
                     <button className="text-ember" onClick={() => remove(String(row.id), String(row.name))}>Delete</button>
                   </span>
                 </li>

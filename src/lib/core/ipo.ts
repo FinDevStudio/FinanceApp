@@ -108,13 +108,14 @@ export type IpoStage = "open" | "upcoming" | "closed" | "awaiting_listing" | "re
 /** Dates are compared as Indian calendar days. */
 export const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
-export function stage(ipo: { open_date: string | null; close_date: string | null; allotment_date?: string | null; listing_date: string | null; listing_confirmed_at?: string | null; issue_status?: string | null }, today = indiaToday()): IpoStage {
+export function stage(ipo: { open_date: string | null; close_date: string | null; allotment_date?: string | null; listing_date: string | null; listing_confirmed_at?: string | null; issue_status?: string | null; listing_price?: number | null }, today = indiaToday()): IpoStage {
   const issueStatus = ipo.issue_status?.toLowerCase();
   if (issueStatus === "withdrawn") return "withdrawn";
   if (issueStatus === "cancelled") return "cancelled";
-  // An expected listing date is not proof that exchange trading began.
-  if (ipo.listing_confirmed_at) {
-    const effective = ipo.listing_date && ipo.listing_date <= today ? ipo.listing_date : ipo.listing_confirmed_at.slice(0,10);
+  // An expected listing date is not proof that exchange trading began; a listing price on or after it is.
+  const traded = ipo.listing_price != null && Boolean(ipo.listing_date && ipo.listing_date <= today);
+  if (ipo.listing_confirmed_at || traded) {
+    const effective = ipo.listing_date && ipo.listing_date <= today ? ipo.listing_date : ipo.listing_confirmed_at!.slice(0,10);
     const age = Math.floor((Date.parse(today) - Date.parse(effective)) / 86_400_000);
     return age >= 0 && age <= 30 ? "recently_listed" : "historical";
   }

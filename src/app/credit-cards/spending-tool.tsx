@@ -1,21 +1,27 @@
-﻿"use client";
+"use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { estimateCard, SPENDING_CATEGORIES, type CardAdvisorCard, type SpendByCategory } from "@/lib/credit-cards/core";
 import type { CreditCardToolData } from "@/lib/credit-cards/data";
 
 type Props = { cards: CreditCardToolData[]; mode: "finder" | "calculator"; initialCard?: string };
-const money = (value: number | null | undefined) => value == null ? "Not available" : `₹${Math.round(value).toLocaleString("en-IN")}`;
+const money = (value: number | null | undefined) => value == null ? "Not available" : `${Math.round(value) < 0 ? "−" : ""}₹${Math.abs(Math.round(value)).toLocaleString("en-IN")}`;
 const bene = ["Lounge access", "Cashback", "Shopping rewards", "Travel benefits", "Dining", "Fuel waiver", "Low forex markup", "Premium lifestyle"];
-const benefitAliases: Record<string, string[]> = {
-  "Lounge access": ["lounge_access", "airport_lounge", "lounge"],
-  "Cashback": ["cashback"],
-  "Shopping rewards": ["shopping", "online_shopping", "e_commerce", "retail"],
-  "Travel benefits": ["travel", "travel_insurance", "hotel", "flight"],
-  "Dining": ["dining", "restaurant", "food"],
-  "Fuel waiver": ["fuel", "fuel_surcharge_waiver"],
-  "Low forex markup": ["forex", "low_forex"],
-  "Premium lifestyle": ["lifestyle", "golf", "concierge", "insurance"],
+// Some of what people ask for is listed as a benefit, the rest only shows up in the reward rates and fees.
+const hasBenefit = (card: CreditCardToolData, wanted: string) => {
+  const perk = (...types: string[]) => card.benefits_tags.some((tag) => types.includes(tag));
+  const earns = (category: string) => card.rewards.some((reward) => reward.category === category);
+  switch (wanted) {
+    case "Lounge access": return perk("lounge_access");
+    case "Cashback": return card.rewards.some((reward) => reward.rewardType === "CASHBACK");
+    case "Shopping rewards": return earns("ONLINE_SHOPPING");
+    case "Travel benefits": return earns("TRAVEL") || perk("hotel_membership");
+    case "Dining": return earns("DINING");
+    case "Fuel waiver": return perk("fuel_waiver");
+    case "Low forex markup": return card.forex_markup_pct != null && card.forex_markup_pct <= 2;
+    case "Premium lifestyle": return perk("golf", "concierge", "movie_ticket");
+    default: return false;
+  }
 };
 const feePrefMatch = (feePref: string, card: CreditCardToolData) => feePref === "any" || feePref === "higher" || (feePref === "free" ? card.lifetime_free === true : card.annual_fee != null && (feePref === "500" ? card.annual_fee <= 500 : feePref === "1500" ? card.annual_fee > 500 && card.annual_fee <= 1500 : feePref === "5000" ? card.annual_fee > 1500 && card.annual_fee <= 5000 : true));
 const knownAnnualBenefits = (card: CreditCardToolData) => card.benefits.filter((benefit) => benefit.quantifiable_value != null && ["inr", "rupees", "rs"].includes((benefit.value_unit ?? "").toLowerCase()) && ["annual", "year", "yearly"].includes((benefit.period ?? "").toLowerCase()) && !benefit.conditions).reduce((sum, benefit) => sum + (benefit.quantifiable_value ?? 0), 0);
@@ -45,18 +51,18 @@ export function CreditCardSpendingTool({ cards, mode, initialCard = "" }: Props)
   const selectedSpend = Object.fromEntries(selectedCategories.map((key) => [key, Math.max(0, Number(spend[key]) || 0)]));
   const results = useMemo(() => {
     if (!ran) return [];
-    return cards.filter((card) => intent !== "alternative" || card.card_key !== current).flatMap((card) => {
+    return cards.filter((card) => (intent !== "alternative" || card.card_key !== current) && !["PAUSED", "INVITE_ONLY"].includes(card.availability ?? "")).flatMap((card) => {
     const estimate = estimateCard(toEstimateCard(card), selectedSpend, knownAnnualBenefits(card), card.annual_redemption_fee);
-      const rewardMatches = estimate.breakdown.length;
-      const matchedBenefits = important.filter((item) => (benefitAliases[item] ?? []).some((alias) => card.benefits_tags.some((tag) => tag.includes(alias))));
-      const feeMatch = feePrefMatch(feePref, card);
+      const matchedBenefits = important.filter((item) => hasBenefit(card, item));
+      // Fee and reward type are requirements; the benefits ticked are preferences.
       const rewardMatch = rewardPref === "any" || card.rewards.some((reward) => reward.rewardType?.toLowerCase().includes(rewardPref));
-      const categoryMatch = selectedCategories.some((category) => estimate.breakdown.some((row) => row.category === category));
-      const present = rewardMatches > 0 || matchedBenefits.length > 0 || (feePref === "free" && card.lifetime_free === true);
-      if (!present) return [];
-      return [{ card, estimate, matchedBenefits, preferenceMatches: (categoryMatch ? 1 : 0) + (feeMatch ? 1 : 0) + (rewardMatch ? 1 : 0) + matchedBenefits.length }];
-    }).sort((a, b) => b.preferenceMatches - a.preferenceMatches || (b.estimate.annualRewards - a.estimate.annualRewards));
-  }, [cards, current, feePref, important, intent, ran, rewardPref, selectedCategories, selectedSpend]);
+      if (!feePrefMatch(feePref, card) || !rewardMatch) return [];
+      if (!estimate.breakdown.length && !matchedBenefits.length) return [];
+      return [{ card, estimate, matchedBenefits }];
+    }).sort((a, b) => b.matchedBenefits.length - a.matchedBenefits.length
+      || (b.estimate.subsequentYearNet ?? -Infinity) - (a.estimate.subsequentYearNet ?? -Infinity)
+      || b.estimate.annualRewards - a.estimate.annualRewards);
+  }, [cards, current, feePref, important, intent, ran, rewardPref, selectedSpend]);
 
   const calcCard = cards.find((card) => card.card_key === calculatorCard);
   const calcEstimate = calcCard ? estimateCard(toEstimateCard(calcCard), selectedSpend, knownAnnualBenefits(calcCard), calcCard.annual_redemption_fee) : null;
@@ -80,13 +86,13 @@ export function CreditCardSpendingTool({ cards, mode, initialCard = "" }: Props)
     </section>
 
     {!isFinder && calcEstimate && selectedCard && <EstimateCard card={selectedCard} estimate={calcEstimate} />}
-    {isFinder && ran && <section aria-live="polite"><div className="mb-3"><h2 className="font-display text-2xl font-bold">Cards matching your preferences</h2><p className="text-sm text-muted">Sorted by the number of selected preferences they match. This is not an overall winner ranking.</p></div>{!results.length ? <div className="panel p-5 text-sm text-muted">No published card facts matched those spending categories and benefits. Try broader categories or a different fee preference.</div> : <div className="grid gap-4 lg:grid-cols-2">{results.slice(0, 12).map(({ card, estimate, matchedBenefits, preferenceMatches }) => <div key={card.card_key}><EstimateCard card={card} estimate={estimate} /><p className="px-3 pt-2 text-xs text-muted">Matches {preferenceMatches} selected preference(s){matchedBenefits.length ? `, including ${matchedBenefits.join(", ")}` : ""}. {likes || dislikes ? "Your optional likes/dislikes are shown for context only and do not alter the calculation." : ""}</p></div>)}</div>}</section>}
-    <p className="text-xs text-muted">Estimates use only documented, general-scope reward rates. Published monthly caps with unclear calculation basis, merchant-specific rules and unknown fee values make the relevant total incomplete. No monetary value is assigned to lounge visits or other non-cash perks. Figures are not guaranteed earnings, approval predictions, or financial advice.</p>
+    {isFinder && ran && <section aria-live="polite"><div className="mb-3"><h2 className="font-display text-2xl font-bold">Cards matching your preferences</h2><p className="text-sm text-muted">Cards with the benefits you ticked come first, then the most left after the annual fee on your spending. Check the terms before applying.</p></div>{!results.length ? <div className="panel p-5 text-sm text-muted">No published card facts matched those spending categories and benefits. Try broader categories or a different fee preference.</div> : <div className="grid gap-4 lg:grid-cols-2">{results.slice(0, 12).map(({ card, estimate, matchedBenefits }) => <div key={card.card_key}><EstimateCard card={card} estimate={estimate} /><p className="px-3 pt-2 text-xs text-muted">{matchedBenefits.length ? `Has ${matchedBenefits.join(", ")}. ` : ""}{likes || dislikes ? "Your optional likes/dislikes are shown for context only and do not alter the calculation." : ""}</p></div>)}</div>}</section>}
+    <p className="text-xs text-muted">Estimates use published general reward rates. Caps are counted at their smallest meaning, offers tied to named merchants are left out, and fees exclude GST. No monetary value is assigned to lounge visits or other non-cash perks. Figures are not guaranteed earnings, approval predictions, or financial advice.</p>
   </div>;
 }
 
 function EstimateCard({ card, estimate }: { card: CreditCardToolData; estimate: ReturnType<typeof estimateCard> }) {
-  return <article className="panel p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase text-muted">{card.issuer} Â· {card.network ?? "Network not listed"}</p><Link href={`/credit-cards/${card.card_key}`} className="mt-1 block text-lg font-bold text-brand underline">{card.name}</Link></div><span className="rounded-full bg-canvas px-3 py-1 text-xs font-semibold">{estimate.completeness === "complete" ? "Calculation inputs available" : estimate.completeness === "partial" ? "Partial estimate" : "Reward estimate unavailable"}</span></div>
+  return <article className="panel p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase text-muted">{card.issuer} · {card.network ?? "Network not listed"}</p><Link href={`/credit-cards/${card.card_key}`} className="mt-1 block text-lg font-bold text-brand underline">{card.name}</Link></div><span className="rounded-full bg-canvas px-3 py-1 text-xs font-semibold">{estimate.completeness === "complete" ? "Calculation inputs available" : estimate.completeness === "partial" ? "Partial estimate" : "Reward estimate unavailable"}</span></div>
     <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6"><div><dt className="text-xs text-muted">Monthly rewards</dt><dd className="font-bold">{money(estimate.monthlyRewards)}</dd></div><div><dt className="text-xs text-muted">Annual rewards</dt><dd className="font-bold">{money(estimate.annualRewards)}</dd></div><div><dt className="text-xs text-muted">Published annual benefit value</dt><dd className="font-bold">{money(estimate.annualQuantifiableBenefits)}</dd></div><div><dt className="text-xs text-muted">Annual fee</dt><dd className="font-bold">{money(estimate.annualFee)}</dd></div><div><dt className="text-xs text-muted">Annual redemption fee</dt><dd className="font-bold">{money(estimate.annualRedemptionFee)}</dd></div><div><dt className="text-xs text-muted">First-year joining fee</dt><dd className="font-bold">{money(estimate.firstYearJoiningFee)}</dd></div></dl>
     <div className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-canvas p-3 text-sm"><p>Estimated first-year net benefit<br /><b>{money(estimate.firstYearNet)}</b></p><p>Estimated ongoing net benefit<br /><b>{money(estimate.subsequentYearNet)}</b></p></div>
     {estimate.breakdown.length > 0 && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[25rem] text-left text-xs"><thead><tr className="border-b border-line text-muted"><th className="py-2">Category</th><th>Monthly spend</th><th>Effective reward rate</th><th>Estimated reward</th></tr></thead><tbody>{estimate.breakdown.map((row, i) => <tr key={`${row.category}-${i}`} className="border-b border-line"><td className="py-2">{row.category}</td><td>{money(row.monthlySpend)}</td><td>{row.ratePct}%</td><td>{money(row.monthlyReward)}</td></tr>)}</tbody></table></div>}

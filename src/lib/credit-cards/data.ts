@@ -1,4 +1,5 @@
-﻿import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/fetch-all";
 import type { CardAdvisorReward } from "./core";
 
 export type CreditCard = {
@@ -36,6 +37,13 @@ export type CardChange = { id: string; effective_date: string | null; announced_
 export type CreditCardResearch = CreditCard & { fees: CardFee[]; rewards: CardReward[]; benefits: CardBenefit[]; exclusions: { id: string; category: string; details: string | null }[]; sources: CardSource[]; eligibility: CardEligibility | null; lounge: CardLounge | null; changes: CardChange[] };
 export type CreditCardToolData = CreditCardSummary & { rewards: CardReward[]; benefits: CardBenefit[]; benefits_tags: string[]; exclusions: { category: string; details: string | null }[]; lounge: CardLounge | null };
 
+/** The database hands back at most 1,000 rows at a time, and these tables hold more. */
+async function everyRow(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>): Promise<{ data: any[] | null; error: unknown }> {
+  try { return { data: await fetchAll<any>(page), error: null }; } catch (error) { return { data: null, error }; }
+}
+
+const withType = (rows: any[]) => rows.map((row) => ({ ...row, rewardType: row.reward_type ?? null })) as CardReward[];
+
 export async function getCreditCards() {
   const db = await createClient();
   if (!db) return { cards: [] as CreditCardSummary[], unavailable: true };
@@ -45,9 +53,9 @@ export async function getCreditCards() {
   if (!base.length) return { cards: [] as CreditCardSummary[], unavailable: false };
   const ids = base.map((card) => card.id);
   const [fees, rewards, benefits] = await Promise.all([
-    db.from("credit_card_fees").select("card_id,fee_type,amount,waiver_spend,frequency").in("card_id", ids),
-    db.from("credit_card_rewards").select("card_id,category").in("card_id", ids),
-    db.from("credit_card_benefits").select("id,card_id,benefit_type,title,details,quantifiable_value,value_unit,period,conditions").in("card_id", ids),
+    everyRow((from, to) => db.from("credit_card_fees").select("card_id,fee_type,amount,waiver_spend,frequency").in("card_id", ids).order("id").range(from, to)),
+    everyRow((from, to) => db.from("credit_card_rewards").select("card_id,category").in("card_id", ids).order("id").range(from, to)),
+    everyRow((from, to) => db.from("credit_card_benefits").select("id,card_id,benefit_type,title,details,quantifiable_value,value_unit,period,conditions").in("card_id", ids).order("id").range(from, to)),
   ]);
   if (fees.error || rewards.error || benefits.error) return { cards: [] as CreditCardSummary[], unavailable: true };
   const feeByCard = new Map<string, { joining_fee: number | null; annual_fee: number | null; fee_waiver_spend: number | null; annual_redemption_fee: number | null; forex_markup_pct: number | null }>();
@@ -86,7 +94,7 @@ export async function getCreditCard(cardKey: string): Promise<CreditCardResearch
   ]);
   if ([fees, rewards, benefits, exclusions, sources, eligibility, lounge, changes].some((result) => result.error)) return null;
   return {
-    ...(card as CreditCard), fees: (fees.data ?? []) as CardFee[], rewards: (rewards.data ?? []) as CardReward[], benefits: (benefits.data ?? []) as CardBenefit[], exclusions: exclusions.data ?? [], sources: (sources.data ?? []) as CardSource[], eligibility: eligibility.data as CardEligibility | null, lounge: lounge.data as CardLounge | null, changes: (changes.data ?? []) as CardChange[],
+    ...(card as CreditCard), fees: (fees.data ?? []) as CardFee[], rewards: withType(rewards.data ?? []), benefits: (benefits.data ?? []) as CardBenefit[], exclusions: exclusions.data ?? [], sources: (sources.data ?? []) as CardSource[], eligibility: eligibility.data as CardEligibility | null, lounge: lounge.data as CardLounge | null, changes: (changes.data ?? []) as CardChange[],
   };
 }
 
@@ -104,15 +112,15 @@ export async function getCreditCardToolData() {
   if (!db) return { cards: [] as CreditCardToolData[], unavailable: true };
   const ids = cards.map((card) => card.id);
   const [rewards, benefits, exclusions, lounges] = await Promise.all([
-    db.from("credit_card_rewards").select("*").in("card_id", ids).order("category"),
-    db.from("credit_card_benefits").select("id,card_id,benefit_type,title,details,quantifiable_value,value_unit,period,conditions").in("card_id", ids),
-    db.from("credit_card_exclusions").select("card_id,category,details").in("card_id", ids),
-    db.from("credit_card_lounge_access").select("*").in("card_id", ids),
+    everyRow((from, to) => db.from("credit_card_rewards").select("*").in("card_id", ids).order("category").order("id").range(from, to)),
+    everyRow((from, to) => db.from("credit_card_benefits").select("id,card_id,benefit_type,title,details,quantifiable_value,value_unit,period,conditions").in("card_id", ids).order("id").range(from, to)),
+    everyRow((from, to) => db.from("credit_card_exclusions").select("card_id,category,details").in("card_id", ids).order("id").range(from, to)),
+    everyRow((from, to) => db.from("credit_card_lounge_access").select("*").in("card_id", ids).order("card_id").range(from, to)),
   ]);
   if (rewards.error || benefits.error || exclusions.error || lounges.error) return { cards: [] as CreditCardToolData[], unavailable: true };
   return { cards: cards.map((card) => ({
     ...card,
-    rewards: (rewards.data ?? []).filter((row) => row.card_id === card.id) as CardReward[],
+    rewards: withType((rewards.data ?? []).filter((row) => row.card_id === card.id)),
     benefits: (benefits.data ?? []).filter((row) => row.card_id === card.id) as CardBenefit[],
     benefits_tags: (benefits.data ?? []).filter((row) => row.card_id === card.id).map((row) => row.benefit_type),
     exclusions: (exclusions.data ?? []).filter((row) => row.card_id === card.id).map((row) => ({ category: row.category, details: row.details })),

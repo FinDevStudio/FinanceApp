@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 
 const links = [
   ["/funds", "Funds"],
+  ["/stocks", "Stocks"],
   ["/etfs", "ETFs"],
   ["/credit-cards", "Cards"],
   ["/overlap", "Overlap"],
@@ -63,6 +64,7 @@ export function SiteNav() {
                 <Link role="menuitem" onClick={() => setOpen(false)} href="/dashboard" className="block rounded-xl px-3 py-2 text-sm hover:bg-ink/5">My Profile</Link>
                 <Link role="menuitem" onClick={() => setOpen(false)} href="/watchlist" className="block rounded-xl px-3 py-2 text-sm hover:bg-ink/5">My Watchlist</Link>
                 <Link role="menuitem" onClick={() => setOpen(false)} href="/alerts" className="block rounded-xl px-3 py-2 text-sm hover:bg-ink/5">My Alerts</Link>
+                <Link role="menuitem" onClick={() => setOpen(false)} href="/overlap/my-portfolio" className="block rounded-xl px-3 py-2 text-sm hover:bg-ink/5">My Portfolio (CAS)</Link>
                 {viewer.admin && <Link role="menuitem" onClick={() => setOpen(false)} href="/admin" className="block rounded-xl px-3 py-2 text-sm hover:bg-ink/5">Admin</Link>}
                 <button role="menuitem" onClick={signOut} className="block w-full rounded-xl px-3 py-2 text-left text-sm text-ember hover:bg-ink/5">Sign out</button>
               </> : <>

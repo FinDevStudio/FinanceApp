@@ -41,7 +41,8 @@ export async function getSchemeVariants(schemes: Portfolio[]) {
       if (!code || !parts[0]) return [];
       const planText = parts.find(x => /\b(direct|regular)\b/i.test(x)) ?? "Plan not stated";
       const plan = /direct/i.test(planText) ? "Direct" : /regular/i.test(planText) ? "Regular" : planText;
-      const option = parts.filter(x => x !== planText).join(" ") || "Option not stated";
+      // The first part is the fund's name, already shown on its own.
+      const option = parts.slice(1).filter(x => x !== planText).join(" ") || "Option not stated";
       return [{ id: code, name: fullName, parentName: parts[0], houseName: houseName ?? "", plan, option, code, category: category ?? "" }];
     });
     variantCache = { changed, rows };
@@ -58,10 +59,27 @@ export async function getSchemeVariants(schemes: Portfolio[]) {
  * The newest month saved by `npm run holdings`, read from this computer.
  * A deployed app will need these in the database instead. Server code only.
  */
+/**
+ * The newest holdings available. A snapshot saved on this computer by `npm run holdings` is used
+ * unless the shared database has a newer month, or this computer has none. Server code only.
+ */
 export async function getPortfolios(): Promise<{ month: string; schemes: Portfolio[]; source: string } | null> {
+  const local = await fromFiles();
   const db = await createClient();
   if (db) {
     try {
+      // Rows without an asset type cannot be told apart from debt or cash, so they do not count.
+      const { data } = await db.from("current_fund_holdings").select("portfolio_date").in("asset_type", ["Equity", "Foreign Equity"]).order("portfolio_date", { ascending: false }).limit(1);
+      const newest = String(data?.[0]?.portfolio_date ?? "").slice(0, 7);
+      if (newest && (!local || newest > local.month)) return (await fromDatabase(db)) ?? local;
+    } catch {
+      // The files on this computer still work if the database cannot be read.
+    }
+  }
+  return local;
+}
+
+async function fromDatabase(db: NonNullable<Awaited<ReturnType<typeof createClient>>>) {
       const [rows, funds] = await Promise.all([
         fetchAll<any>((from, to) => db.from("current_fund_holdings").select("scheme_id,portfolio_date,quantity,market_value,portfolio_weight,source_url,asset_type,stock:stocks(isin,name,sector_id)").range(from, to)),
         fetchAll<any>((from, to) => db.from("mutual_fund_schemes").select("id,scheme_code,scheme_name,category,plan_type,option_type,amc_id,amc:amcs(name)").order("scheme_code").range(from, to)),
@@ -84,10 +102,10 @@ export async function getPortfolios(): Promise<{ month: string; schemes: Portfol
         });
         if (schemes.length) return { month: String(schemes.map(s => s.portfolioDate).filter(Boolean).sort().at(-1) ?? "").slice(0, 7), schemes, source: "Supabase" };
       }
-    } catch {
-      // Local files remain useful for development until the shared holdings migration is applied.
-    }
-  }
+  return null;
+}
+
+async function fromFiles() {
   const file = (await readdir(FOLDER).catch(() => [])).filter((f) => /^\d{4}-\d{2}\.json$/.test(f)).sort().pop();
   if (!file) return null;
   const full = path.join(FOLDER, file);

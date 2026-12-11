@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { fetchAll } from "@/lib/fetch-all";
-import { matchAmfiScheme, type AmfiScheme } from "@/lib/core/cas";
+import type { AmfiScheme } from "@/lib/core/cas";
+import { casCashFlows, casTotals, parseCasHoldings } from "@/lib/core/cas-holdings";
 import { identifyCasMetadata, identifyCasSchemes } from "@/lib/cas/parse";
 import { CasPdfError, extractCasPdf } from "@/lib/cas/pdf";
 import { createClient } from "@/lib/supabase/server";
@@ -48,37 +48,59 @@ export async function POST(request: Request) {
     bytes.fill(0);
   }
 
-  let rows: any[];
-  try { rows = await fetchAll<any>((start, end) => db.from("mutual_fund_schemes").select("id,scheme_code,scheme_name,plan_type,option_type,isin_growth,isin_dividend_payout,isin_dividend_reinvestment,amc_id,amcs(name)").range(start, end)); }
-  catch { return NextResponse.json({ error: "Could not read the AMFI scheme master." }, { status: 503 }); }
-  const candidates: AmfiScheme[] = (rows ?? []).flatMap((row: any) => [
+  // Only the schemes whose ISINs appear in the statement are read from the master list.
+  const found = [...new Set((pdf.text.match(/\bIN[A-Z0-9]{10}\b/gi) ?? []).map(isin => isin.toUpperCase()))];
+  const columns = "id,scheme_code,scheme_name,plan_type,option_type,category,isin_growth,isin_dividend_payout,isin_dividend_reinvestment,amc_id,amcs(name)";
+  const rows: any[] = [];
+  for (let i = 0; i < found.length; i += 100) {
+    const list = found.slice(i, i + 100).join(",");
+    const { data, error } = await db.from("mutual_fund_schemes").select(columns).or(`isin_growth.in.(${list}),isin_dividend_payout.in.(${list}),isin_dividend_reinvestment.in.(${list})`);
+    if (error) return NextResponse.json({ error: "Could not read the AMFI scheme master." }, { status: 503 });
+    rows.push(...(data ?? []));
+  }
+  const candidates: AmfiScheme[] = [...new Map(rows.map(row => [row.id, row])).values()].flatMap((row: any) => [
     [row.isin_growth, "Growth"], [row.isin_dividend_payout, row.option_type === "IDCW" ? "IDCW" : "IDCW Payout"], [row.isin_dividend_reinvestment, "IDCW Reinvestment"],
   ].filter(([isin]) => typeof isin === "string" && isin).map(([isin, option]) => ({ id: String(row.id), code: String(row.scheme_code), name: row.scheme_name, amc: row.amcs?.name ?? null, isin: String(isin), plan: row.plan_type, option: String(option) })));
   const identity = identifyCasSchemes(pdf.text, candidates);
-  const metadata = identifyCasMetadata(pdf.provider);
+  const parsed = parseCasHoldings(pdf.text);
+  const byIsin = new Map(identity.schemes.map(s => [s.isin, s.scheme]));
+  const categories = new Map(rows.map((row: any) => [String(row.id), row.category as string | null]));
+  const holdings = parsed.holdings.filter(h => h.units > 0).map(h => {
+    const scheme = byIsin.get(h.isin) ?? null;
+    return { isin: h.isin, folio: h.folio, units: h.units, nav: h.nav, navDate: h.navDate, value: h.value, cost: h.cost,
+      name: scheme?.name ?? "Scheme not matched", amc: scheme?.amc ?? null, code: scheme?.code ?? null,
+      category: (scheme?.id && categories.get(scheme.id)) || null, xirrPercent: casCashFlows(h) ? casTotals([h]).xirrPercent : null };
+  });
+  // Transactions are used only to work out returns here; they are not kept.
+  const totals = casTotals(parsed.holdings.filter(h => h.units > 0));
+  const metadata = { ...identifyCasMetadata(pdf.provider), statementDate: parsed.statementDate, layout: parsed.layout };
   const matchedCount = identity.schemes.filter(s => s.status === "matched").length;
+  const unread = identity.schemes.length - new Set(parsed.holdings.map(h => h.isin)).size;
   const warnings = [
     ...(!matchedCount ? ["No exact AMFI ISIN matches were found."] : []),
     ...(identity.unmatchedIsins ? [`${identity.unmatchedIsins} ISIN occurrence(s) need review.`] : []),
-    "Unit balances, transactions, NAV valuations, folios and XIRR have not been parsed. This upload is not a complete portfolio valuation.",
+    ...(!parsed.layout ? ["No unit balances could be read from this statement's layout, so no value is shown."] : []),
+    ...(parsed.layout && unread > 0 ? [`Balances for ${unread} scheme(s) could not be checked and are left out of the totals.`] : []),
+    ...(parsed.layout === "summary" ? ["A summary statement has no transactions, so XIRR needs the detailed statement."] : []),
+    ...(parsed.layout === "detailed" && totals.xirrPercent === null && holdings.length ? ["XIRR needs a detailed statement that starts from your first investment."] : []),
     ...(pdf.scannedPages.length ? [`Scanned or text-empty pages need OCR: ${pdf.scannedPages.join(", ")}.`] : []),
   ];
-  const report = { version: 1, pageCount: pdf.pageCount, textCharacters: pdf.textCharacters, metadata, schemes: identity.schemes.map(s => ({ isin: s.isin, originalSchemeName: s.originalSchemeName, status: s.status, scheme: s.scheme })), warnings };
+  const report = { version: 2, pageCount: pdf.pageCount, textCharacters: pdf.textCharacters, metadata, holdings, totals: holdings.length ? totals : null, schemes: identity.schemes.map(s => ({ isin: s.isin, originalSchemeName: s.originalSchemeName, status: s.status, scheme: s.scheme })), warnings };
   const status = warnings.length ? "completed_with_warnings" : "completed";
   const { data: upload, error: insertError } = await db.from("user_cas_uploads").insert({
-    user_id: user.id, document_sha256: digest, provider: pdf.provider, processing_status: status, completed_at: new Date().toISOString(), reconciliation_status: "unavailable", report,
-  }).select("id,created_at,provider,processing_status,reconciliation_status,report").single();
+    user_id: user.id, document_sha256: digest, provider: pdf.provider, statement_date: parsed.statementDate, processing_status: status, completed_at: new Date().toISOString(), reconciliation_status: "unavailable", report,
+  }).select("id,created_at,provider,statement_date,processing_status,reconciliation_status,report").single();
   if (insertError) return NextResponse.json({ error: "Could not save the private processing report. The PDF itself was discarded." }, { status: 500 });
-  const identities = identity.schemes.map(s => ({
-    user_id: user.id,
-    cas_upload_id: upload.id,
-    extracted_scheme_name: s.originalSchemeName,
-    scheme_id: s.scheme?.id ?? null,
-    scheme_code: s.scheme?.code && /^\d+$/.test(s.scheme.code) ? Number(s.scheme.code) : null,
-    match_status: s.status,
-    match_candidates: s.scheme ? [s.scheme] : [],
-    metadata: { source: "cas_identity_parser", identity_only: true, isin: s.isin },
-  }));
+  const identities = identity.schemes.flatMap(s => {
+    const base = {
+      user_id: user.id, cas_upload_id: upload.id, extracted_scheme_name: s.originalSchemeName,
+      scheme_id: s.scheme?.id ?? null, scheme_code: s.scheme?.code && /^\d+$/.test(s.scheme.code) ? Number(s.scheme.code) : null,
+      match_status: s.status, match_candidates: s.scheme ? [s.scheme] : [], metadata: { source: "cas_parser", isin: s.isin },
+    };
+    const mine = holdings.filter(h => h.isin === s.isin);
+    if (!mine.length) return [{ ...base, folio_masked: null as string | null, units: null as number | null, nav: null as number | null, nav_date: null as string | null, market_value: null as number | null, cost_value: null as number | null }];
+    return mine.map((h, i) => ({ ...base, folio_masked: mine.findIndex(x => x.folio === h.folio) === i ? h.folio : `${h.folio ?? ""} (${i + 1})`, units: h.units, nav: h.nav, nav_date: h.navDate, market_value: h.value, cost_value: h.cost }));
+  });
   if (identities.length) {
     const { error: holdingsError } = await db.from("user_portfolio_holdings").insert(identities);
     if (holdingsError) {

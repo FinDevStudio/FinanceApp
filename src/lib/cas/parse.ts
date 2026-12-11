@@ -30,12 +30,5 @@ export function identifyCasSchemes(text: string, schemes: AmfiScheme[]) {
 }
 
 export function identifyCasMetadata(detectedProvider: CasProvider) {
-  return {
-    provider: detectedProvider,
-    statementDate: null,
-    investorDetails: "not extracted",
-    folios: "not extracted",
-    transactions: { status: "not parsed", reason: "Transaction layouts vary by provider and are not accepted without a validated parser." },
-    balances: { status: "not parsed", reason: "Unit and valuation tables are not accepted without a validated layout parser." },
-  };
+  return { provider: detectedProvider, investorDetails: "not extracted" };
 }

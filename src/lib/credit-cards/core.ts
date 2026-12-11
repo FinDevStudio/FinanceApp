@@ -81,10 +81,10 @@ export const SPENDING_CATEGORIES = [
   ["dining", "Dining and food", ["dining", "restaurants", "food", "food-delivery"]],
   ["travel", "Travel", ["travel", "flights", "hotels", "travel-hotels"]],
   ["fuel", "Fuel", ["fuel", "petrol"]],
-  ["utilities", "Utilities", ["utilities", "utility"]],
-  ["entertainment", "Movies and entertainment", ["entertainment", "movies", "movie"]],
+  ["utilities", "Utilities", ["utilities", "utility", "utility-bills"]],
+  ["entertainment", "Movies and entertainment", ["entertainment", "movies", "movie", "ott-subscriptions"]],
   ["international", "International transactions", ["international", "forex"]],
-  ["everyday", "Everyday spending", ["base", "general", "other", "everyday", "all-spend"]],
+  ["everyday", "Everyday spending", ["default", "base", "general", "other", "everyday", "all-spend"]],
 ] as const;
 
 export type SpendByCategory = Record<string, number>;
@@ -111,7 +111,10 @@ const canonicalCategory = (category: string) => {
   return [...equivalents].find(([, aliases]) => aliases.includes(normalized))?.[0] ?? normalized;
 };
 
-/** Uses only general-scope rates with no undocumented cap basis or merchant carve-out. */
+/**
+ * Uses published general rates. Where a category's own rate is tied to named merchants, the card's
+ * standard rate is used instead. A published cap is counted as the lowest it could mean.
+ */
 export function estimateCard(card: CardAdvisorCard, monthlySpend: SpendByCategory, annualQuantifiableBenefits = 0, annualRedemptionFee: number | null = null): CardEstimate {
   const breakdown: CardEstimate["breakdown"] = [];
   const limits: string[] = [];
@@ -131,39 +134,41 @@ export function estimateCard(card: CardAdvisorCard, monthlySpend: SpendByCategor
       return ruleKey === spendKey || (spendKey !== "everyday" && baseNames.includes(cleanTag(rule.category)));
     });
     const specificRules = rules.filter((rule) => canonicalCategory(rule.category) === spendKey);
-    // Category-specific terms replace the base earn rule; using the base rule
-    // as a fallback would misstate a capped or merchant-restricted category.
-    const applicableRules = specificRules.length ? specificRules : rules;
-    const usable = applicableRules.filter((rule) => !rule.merchants && rule.monthlyCapRs == null && rule.ratePct != null && Number.isFinite(rule.ratePct));
-    for (const rule of applicableRules) {
-      if (rule.monthlyCapRs != null) { limits.push(`${rule.category}: a monthly cap is published, but its basis is not described in the open dataset, so capped reward is excluded from this estimate.`); unknown = true; }
-      else if (rule.merchants) { limits.push(`${rule.category}: reward applies only at ${rule.merchants}; merchant-specific spend was not provided.`); unknown = true; }
+    const general = (list: CardAdvisorReward[]) => list.filter((rule) => !rule.merchants && rule.ratePct != null && Number.isFinite(rule.ratePct));
+    // A category's own rate replaces the standard one; the two are never stacked.
+    let usable = general(specificRules.length ? specificRules : rules);
+    for (const rule of specificRules) {
+      if (rule.merchants) { limits.push(`${rule.category}: the higher rate applies only at ${rule.merchants}, so it is not counted.`); unknown = true; }
     }
+    if (!usable.length && specificRules.length) usable = general(rules.filter((rule) => !specificRules.includes(rule)));
     if (!usable.length) {
-      limits.push(`${spendCategory}: no uncapped, general-scope earn rate is available for this spending category.`);
+      limits.push(`${spendCategory}: no general earn rate is published for this spending.`);
       unknown = true;
       continue;
     }
-    // Use the best documented effective return for that spend bucket. Base and
-    // accelerated category rules are alternatives here; we do not stack them.
-    const reward = usable.sort((a, b) => (b.ratePct! - a.ratePct!))[0];
-    const monthlyReward = amount * reward.ratePct! / 100;
-    breakdown.push({ category: spendCategory, monthlySpend: amount, ratePct: reward.ratePct!, monthlyReward });
+    // "Cap" may mean a limit on spend or on reward; counting it as spend gives the smaller figure.
+    const earned = (rule: CardAdvisorReward) => (rule.monthlyCapRs == null ? amount : Math.min(amount, rule.monthlyCapRs)) * rule.ratePct! / 100;
+    const reward = [...usable].sort((a, b) => earned(b) - earned(a))[0];
+    if (reward.monthlyCapRs != null) {
+      limits.push(`${reward.category}: a cap is published without its basis, so this counts the least it could mean.`);
+      unknown = true;
+    }
+    breakdown.push({ category: spendCategory, monthlySpend: amount, ratePct: reward.ratePct!, monthlyReward: earned(reward) });
   }
 
   const monthlyRewards = breakdown.reduce((sum, row) => sum + row.monthlyReward, 0);
   const annualRewards = monthlyRewards * 12;
   const annualFee = card.annualFeeRs == null ? null : card.annualFeeRs;
   let feeAfterWaiver = annualFee;
-  if (annualFee != null && card.feeWaiverSpendRs != null && spent * 12 >= card.feeWaiverSpendRs) {
+  if (annualFee != null && annualFee > 0 && card.feeWaiverSpendRs != null && spent * 12 >= card.feeWaiverSpendRs) {
     limits.push("Annual spend reaches the published fee-waiver threshold, but qualifying-spend rules are not included in the open dataset; the estimate keeps the annual fee charged.");
     unknown = true;
   }
   const joiningFee = card.joiningFeeRs == null ? null : card.joiningFeeRs;
-  const feesKnown = feeAfterWaiver != null && joiningFee != null && annualRedemptionFee != null;
+  const feesKnown = feeAfterWaiver != null && joiningFee != null && breakdown.length > 0;
   if (annualFee == null) { limits.push("Annual fee is not published in the source."); unknown = true; }
   if (joiningFee == null) { limits.push("Joining fee is not published in the source."); unknown = true; }
-  if (annualRedemptionFee == null) { limits.push("An annual redemption fee is not published; net benefit is withheld rather than assuming it is zero."); unknown = true; }
+  if (annualRedemptionFee == null) limits.push("No redemption fee is published, so none is taken off.");
 
   return {
     cardKey: card.cardKey,
@@ -174,8 +179,8 @@ export function estimateCard(card: CardAdvisorCard, monthlySpend: SpendByCategor
     annualRedemptionFee,
     firstYearJoiningFee: joiningFee,
     annualQuantifiableBenefits: Number.isFinite(annualQuantifiableBenefits) && annualQuantifiableBenefits > 0 ? annualQuantifiableBenefits : 0,
-    firstYearNet: feesKnown && !unknown ? annualRewards - feeAfterWaiver! - joiningFee! - annualRedemptionFee! + Math.max(0, annualQuantifiableBenefits) : null,
-    subsequentYearNet: feesKnown && !unknown ? annualRewards - feeAfterWaiver! - annualRedemptionFee! + Math.max(0, annualQuantifiableBenefits) : null,
+    firstYearNet: feesKnown ? annualRewards - feeAfterWaiver! - joiningFee! - (annualRedemptionFee ?? 0) + Math.max(0, annualQuantifiableBenefits) : null,
+    subsequentYearNet: feesKnown ? annualRewards - feeAfterWaiver! - (annualRedemptionFee ?? 0) + Math.max(0, annualQuantifiableBenefits) : null,
     completeness: breakdown.length ? (unknown ? "partial" : "complete") : (unknown ? "unavailable" : "complete"),
     breakdown,
     limits,

@@ -9,6 +9,7 @@ import { day, money } from "@/lib/format";
 import { fetchAll } from "@/lib/fetch-all";
 import { fetchHistory } from "@/lib/jobs/sources";
 import { getLearnIndex } from "@/lib/learn";
+import { getPortfolios, holdsShares } from "@/lib/holdings";
 import { createClient } from "@/lib/supabase/server";
 
 async function loadFund(code: string) {
@@ -64,7 +65,18 @@ export async function FundResearchPage({ code, routePrefix = "/funds", requireEt
     if (!result.error) disclosed = result.data ?? [];
   } catch { /* Holdings remain unavailable if the latest holdings migration is not installed. */ }
   const sectorsResult = disclosed.length ? await db.from("sectors").select("id,name") : { data: [] };
-  const sectorNames = new Map((sectorsResult.data ?? []).map((row: any) => [row.id, row.name]));
+  const sectorNames = new Map<string, string>((sectorsResult.data ?? []).map((row: any) => [row.id, row.name]));
+  // The same snapshot the overlap tool uses, when the database has nothing usable for this scheme.
+  if (!disclosed.some(row => ["Equity", "Foreign Equity"].includes(row.asset_type))) {
+    const portfolio = (await getPortfolios())?.schemes.find(s => s.amfiCodes?.includes(Number(code)));
+    if (portfolio && holdsShares(portfolio)) {
+      disclosed = [...portfolio.holdings].sort((a, b) => b.weight - a.weight).map(h => ({
+        portfolio_date: portfolio.portfolioDate, portfolio_weight: h.weight, source_url: portfolio.sourceUrl, asset_type: h.asset,
+        stock: { name: h.name, isin: h.isin, sector_id: h.industry ?? null },
+      }));
+      for (const h of portfolio.holdings) if (h.industry) sectorNames.set(h.industry, h.industry);
+    }
+  }
   const equity = disclosed.filter(row => ["Equity", "Foreign Equity"].includes(row.asset_type) && Number(row.portfolio_weight) > 0 && row.stock?.isin);
   const sectorTotals = new Map<string, number>();
   for (const row of equity) {

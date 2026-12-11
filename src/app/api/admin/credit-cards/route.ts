@@ -1,3 +1,4 @@
+import { fetchAll } from "@/lib/fetch-all";
 import { NextRequest, NextResponse } from "next/server";
 import { getViewer } from "@/lib/auth";
 import { adminClient } from "@/lib/supabase/admin";
@@ -21,11 +22,14 @@ export async function GET() {
   const { data: cards, error } = await db.from("credit_cards").select("*").order("issuer").order("name").limit(1000);
   if (error) return reply("Credit card records could not be loaded.", 500);
   const ids = (cards ?? []).map((card) => card.id);
+  // Read in pages: the database stops at 1,000 rows a request.
+  const rows = (table: string, order = "id", ascending = true) =>
+    fetchAll<any>((from, to) => db.from(table).select("*").in("card_id", ids).order(order, { ascending }).order("card_id").range(from, to))
+      .then((data) => ({ data, error: null as unknown }), (error: unknown) => ({ data: null as any[] | null, error }));
   const [fees, rewards, benefits, exclusions, sources, eligibility, lounge, changes] = await Promise.all([
-    db.from("credit_card_fees").select("*").in("card_id", ids), db.from("credit_card_rewards").select("*").in("card_id", ids),
-    db.from("credit_card_benefits").select("*").in("card_id", ids), db.from("credit_card_exclusions").select("*").in("card_id", ids),
-    db.from("credit_card_sources").select("*").in("card_id", ids).order("fetched_at", { ascending: false }), db.from("credit_card_eligibility").select("*").in("card_id", ids),
-    db.from("credit_card_lounge_access").select("*").in("card_id", ids), db.from("credit_card_change_history").select("*").in("card_id", ids).order("effective_date", { ascending: false }).limit(500),
+    rows("credit_card_fees"), rows("credit_card_rewards"), rows("credit_card_benefits"), rows("credit_card_exclusions"),
+    rows("credit_card_sources", "fetched_at", false), rows("credit_card_eligibility", "card_id"), rows("credit_card_lounge_access", "card_id"),
+    rows("credit_card_change_history", "effective_date", false),
   ]);
   if ([fees, rewards, benefits, exclusions, sources, eligibility, lounge, changes].some((result) => result.error)) return reply("Credit card research details could not be loaded.", 500);
   return NextResponse.json({ cards: (cards ?? []).map((card) => ({ ...card, fees: fees.data?.filter((x) => x.card_id === card.id) ?? [], rewards: rewards.data?.filter((x) => x.card_id === card.id) ?? [], benefits: benefits.data?.filter((x) => x.card_id === card.id) ?? [], exclusions: exclusions.data?.filter((x) => x.card_id === card.id) ?? [], sources: sources.data?.filter((x) => x.card_id === card.id) ?? [], eligibility: eligibility.data?.find((x) => x.card_id === card.id) ?? null, lounge: lounge.data?.find((x) => x.card_id === card.id) ?? null, changes: changes.data?.filter((x) => x.card_id === card.id) ?? [] })) });

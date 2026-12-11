@@ -78,7 +78,9 @@ async function gold_history(dry: boolean): Promise<Report> {
 async function news(dry: boolean): Promise<Report> {
   let seen = 0, written = 0;
   const problems: string[] = [];
-  for (const region of ["india", "world"] as const) {
+  const queue: ("india" | "world")[] = ["india", "world"];
+  const retried = new Set<string>();
+  for (const region of queue) {
     try {
       const articles = normalizeGdelt(await fetchGdelt(region));
       seen += articles.length;
@@ -91,7 +93,9 @@ async function news(dry: boolean): Promise<Report> {
       if (error) throw new Error(error.message);
       written += articles.length;
     } catch (problem) {
-      problems.push(`${region}: ${problem instanceof Error ? problem.message : "failed"}`);
+      // GDELT is often busy: a region that fails gets one more turn at the end.
+      if (retried.has(region)) problems.push(`${region}: ${problem instanceof Error ? problem.message : "failed"}`);
+      else { retried.add(region); queue.push(region); }
     }
     // GDELT allows one request every five seconds.
     await new Promise((done) => setTimeout(done, 6_000));
@@ -190,7 +194,9 @@ async function ipo_gmp(dry:boolean):Promise<Report>{
     if(typeof raw.sector==="string")update.ipoguru_sector=raw.sector;
     if(typeof raw.industry==="string")update.ipoguru_industry=raw.industry;
     const copyIfMissing=(dbField:string,apiField:string)=>{const value=raw[apiField];if(ipo[dbField as keyof typeof ipo]==null&&value!=null&&value!=="")update[dbField]=value;};
-    for(const [dbField,apiField] of [["open_date","open_date"],["close_date","close_date"],["allotment_date","allotment_date"],["listing_date","listing_date"],["price_min","price_min"],["price_max","price_max"],["lot_size","lot_size"],["min_amount","min_investment"],["issue_size","issue_size"],["sub_total","subscription_total"],["listing_price","listing_price"],["latest_market_price","cmp"]])copyIfMissing(dbField,apiField);
+    for(const [dbField,apiField] of [["open_date","open_date"],["close_date","close_date"],["allotment_date","allotment_date"],["listing_date","listing_date"],["price_min","price_min"],["price_max","price_max"],["lot_size","lot_size"],["min_amount","min_investment"],["issue_size","issue_size"],["sub_total","subscription_total"],["listing_price","listing_price"]])copyIfMissing(dbField,apiField);
+    // The price moves, so a newer figure replaces the saved one.
+    if(Number(raw.cmp)>0)update.latest_market_price=Number(raw.cmp);
     if(!ipo.info_url&&typeof raw.web_url==="string")update.info_url=raw.web_url;
     if(value.amount!=null){update.gmp_amount=value.amount;update.gmp_percentage=value.percentage;update.gmp_updated_at=value.updatedAt;update.gmp_source="IPO Guru";}
     if(!Object.keys(update).length)continue;

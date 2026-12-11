@@ -9,6 +9,7 @@ import { holdingsDue, isDue, latestSlot, SCHEDULE } from "../src/lib/core/schedu
 import { analyzePortfolio, analyzeWeightedPortfolio, overlap } from "../src/lib/core/overlap.ts";
 import { historicalPortfolio, portfolioAlerts, simulateInvestments } from "../src/lib/core/portfolio-lab.ts";
 import { calculateXirr, classifyCasTransaction, holdingReturns, matchAmfiScheme, normalizeCasTransaction, reconcileUnits } from "../src/lib/core/cas.ts";
+import { casTotals, parseCasHoldings } from "../src/lib/core/cas-holdings.ts";
 import { CasPdfError, extractCasPdf } from "../src/lib/cas/pdf.ts";
 import { enrichNseIpos, normalizeExchangeRow, parseNseCategories } from "../src/lib/jobs/sources.ts";
 import { matchGmp, parseGmpPayload } from "../src/lib/jobs/gmp.ts";
@@ -419,7 +420,7 @@ test("past gold prices use the duty of their day, one per day", () => {
     ["2026-12-08T12:00:00Z", "2026-12-09T12:00:00Z"]);
 });
 
-test("credit card estimates apply documented uncapped rates without stacking and keep unknown fees unknown", () => {
+test("credit card estimates never stack rates, count caps low and show net after fees", () => {
   const card: CardAdvisorCard = {
     cardKey: "sample-card", name: "Sample", issuer: "Sample Bank", annualFeeRs: 500, joiningFeeRs: 250, feeWaiverSpendRs: 10000,
     rewards: [
@@ -429,10 +430,10 @@ test("credit card estimates apply documented uncapped rates without stacking and
     ],
   };
   const estimate = estimateCard(card, { shopping: 1000, everyday: 500, dining: 1000 });
-  assert.equal(estimate.monthlyRewards, 45);
+  assert.equal(estimate.monthlyRewards, 53);
   assert.equal(estimate.annualFee, 500);
-  assert.equal(estimate.firstYearNet, null);
-  assert.equal(estimate.subsequentYearNet, null);
+  assert.equal(estimate.firstYearNet, -114);
+  assert.equal(estimate.subsequentYearNet, 136);
   assert.equal(estimate.completeness, "partial");
   assert.ok(estimate.limits.some((item) => item.includes("cap is published")));
   assert.ok(estimate.limits.some((item) => item.includes("qualifying-spend rules")));
@@ -441,4 +442,46 @@ test("credit card estimates apply documented uncapped rates without stacking and
 test("credit card source dataset validation rejects duplicate card keys", () => {
   const card = { cardKey: "same-card", name: "Card", issuer: "Bank", rewards: [] };
   assert.throws(() => validateCardDataset({ publisher: "CardAdvisor", license: "CC BY 4.0", version: "1", asOf: "2026-12-01", cards: [card, card] }), /repeats card key/);
+});
+
+test("reads balances from detailed and summary CAS layouts, and rejects figures that do not add up", () => {
+  const detailed = [
+    "Folio No: 12345678 / 90",
+    "B92Z-Example Flexi Cap Fund - Direct Growth - ISIN: INF000A01AB1(Advisor: DIRECT)",
+    "Opening Unit Balance: 0.000",
+    "01-Jan-2025 SIP Purchase 10,000.00 100.000 100.0000 100.000",
+    "01-Jul-2025 Redemption (2,400.00) (20.000) 120.0000 80.000",
+    "Closing Unit Balance: 80.000 NAV on 01-Jan-2026: INR 130.0000 Total Cost Value: 8,000.00 Market Value on 01-Jan-2026: INR 10,400.00",
+  ].join("\n");
+  const read = parseCasHoldings(detailed);
+  assert.equal(read.layout, "detailed");
+  assert.deepEqual([read.holdings[0].units, read.holdings[0].value, read.holdings[0].cost, read.holdings[0].folio], [80, 10400, 8000, "••••7890"]);
+  assert.equal(read.statementDate, "2026-01-01");
+  const totals = casTotals(read.holdings);
+  assert.equal(totals.gain, 2400);
+  assert.ok(totals.xirrPercent! > 25 && totals.xirrPercent! < 35);
+
+  const summary = "1234567/89 INF000A01AB1 Example Large Cap Fund 5,000.00 100.000 01-Jan-2026 60.0000 6,000.00 CAMS";
+  const short = parseCasHoldings(summary);
+  assert.equal(short.layout, "summary");
+  assert.deepEqual([short.holdings[0].cost, short.holdings[0].value], [5000, 6000]);
+  assert.equal(casTotals(short.holdings).xirrPercent, null);
+
+  assert.equal(parseCasHoldings(summary.replace("6,000.00", "9,999.00")).holdings.length, 0);
+});
+
+test("credit card estimates read the published category names and fall back to the standard rate", () => {
+  const card: CardAdvisorCard = {
+    cardKey: "c", name: "C", issuer: "B", annualFeeRs: 0, joiningFeeRs: 0,
+    rewards: [{ category: "DEFAULT", ratePct: 1 }, { category: "UTILITY_BILLS", ratePct: 2 }, { category: "DINING", ratePct: 10, merchants: "One app" }],
+  };
+  const estimate = estimateCard(card, { everyday: 1000, utilities: 1000, dining: 1000, fuel: 1000 });
+  assert.equal(estimate.monthlyRewards, 10 + 20 + 10 + 10);
+});
+
+test("a listing price on or after the listing date counts as listed", () => {
+  const issue = { open_date: "2026-12-03", close_date: "2026-12-07", listing_date: "2026-12-10" };
+  assert.equal(stage({ ...issue, listing_price: 96 }, "2026-12-11"), "recently_listed");
+  assert.equal(stage({ ...issue, listing_price: null }, "2026-12-11"), "awaiting_listing");
+  assert.equal(stage({ ...issue, listing_price: 96, listing_date: "2026-12-20" }, "2026-12-11"), "closed");
 });
