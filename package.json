@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test tests/core.test.ts",
+    "test": "node --test tests/core.test.ts tests/email-otp.test.ts",
     "typecheck": "tsc --noEmit",
     "job": "node scripts/job.mjs",
     "holdings:publish": "node scripts/publish-holdings.mjs",

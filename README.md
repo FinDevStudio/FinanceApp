@@ -9,6 +9,7 @@ npm run dev
 ```
 
 - Database: run the files in `supabase/migrations` in order, including the latest holdings, learning-centre and credit-card migrations.
+- Email/password sign-in uses a five-minute email OTP. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and a random `OTP_SECRET` of at least 32 characters on the server, then apply `supabase/migrations/202612130001_email_password_otp.sql`. Keep `OTP_SECRET` and `SUPABASE_SERVICE_ROLE_KEY` server-only.
 - Fetch data: `npm run job -- nav` (also `gold`, `ipo`, `backfill`; add `--dry` to save nothing).
 - Holdings: `npm run holdings -- YYYY-MM`, then `npm run holdings:publish -- YYYY-MM` to publish the parsed snapshot to Supabase for the public overlap tool.
 - Learning: published guides are public at `/learn`; admins manage draft, review and published articles at `/admin/learn`.
